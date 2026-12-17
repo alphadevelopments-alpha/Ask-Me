@@ -1,0 +1,121 @@
+{
+  "project_info": {
+    "project_number": "707630237055",
+    "project_id": "gen-lang-client-0333299919",
+    "storage_bucket": "gen-lang-client-0333299919.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:707630237055:android:181f236758d50a43af464a",
+        "android_client_info": {
+          "package_name": "com.aistudio.askme.kpxmzw"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "707630237055-l9vfgl5bgtkp18oecb3ukvfiv6fv916m.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.askme.kpxmzw",
+            "certificate_hash": "dad19a956bff842ab13bec6cc918451b97adbc76"
+          }
+        },
+        {
+          "client_id": "707630237055-it836d130gmp7njm0kbdsam78d1jakst.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCmrl4P-arDqOGoNAiQ5a8X8slLsQWSva4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "707630237055-it836d130gmp7njm0kbdsam78d1jakst.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:707630237055:android:9bb05b5fea73db7caf464a",
+        "android_client_info": {
+          "package_name": "com.aistudio.cinemix.kvrmqx"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "707630237055-a8lfu2u5dkkfauc7u07s1g7sr45un4gf.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.cinemix.kvrmqx",
+            "certificate_hash": "5ac14fb0e47a242b7c9e511085e00a05a6395ccc"
+          }
+        },
+        {
+          "client_id": "707630237055-it836d130gmp7njm0kbdsam78d1jakst.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCmrl4P-arDqOGoNAiQ5a8X8slLsQWSva4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "707630237055-it836d130gmp7njm0kbdsam78d1jakst.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:707630237055:android:ec4f84c9ad1bfa70af464a",
+        "android_client_info": {
+          "package_name": "com.aistudio.visuals.xkrpmq"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "707630237055-3q6ptql17um340a27lj71sigi2j8o701.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.visuals.xkrpmq",
+            "certificate_hash": "dc3208800f148f10fac56f530866a5edabc472b8"
+          }
+        },
+        {
+          "client_id": "707630237055-it836d130gmp7njm0kbdsam78d1jakst.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCmrl4P-arDqOGoNAiQ5a8X8slLsQWSva4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "707630237055-it836d130gmp7njm0kbdsam78d1jakst.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
