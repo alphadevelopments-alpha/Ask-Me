@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "707630237055-60dcjq99mp7nchlqjgaut9isulgpk0lo.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.askme.kpxmzw",
+            "certificate_hash": "f3d49bc4bb60c4de0d8100b175604057ea42f5ce"
+          }
+        },
+        {
           "client_id": "707630237055-ggf3tg6oo300n59mm2mp8kqvkrblf6i0.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
