@@ -263,10 +263,10 @@ fun SettingsDialog(
 
                 HorizontalDivider(color = askMeColors.subtleBorder)
 
-                // Live Time, Location & Voice
+                // Live Time, Location & Read Aloud
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Live Time, Location & Voice",
+                        text = "Live Time, Location & Read Aloud",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )

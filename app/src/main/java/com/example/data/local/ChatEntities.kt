@@ -34,6 +34,7 @@ data class ChatSessionEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val title: String,
     val projectId: String? = null,
+    val isPinned: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )
@@ -56,6 +57,7 @@ data class ChatMessageEntity(
     val role: String, // "user" or "model"
     val text: String,
     val attachmentsJson: String = "[]",
+    val sourcesJson: String = "[]",
     val feedback: Int = 0, // 0 = none, 1 = good, -1 = bad
     val isError: Boolean = false,
     val createdAt: Long = System.currentTimeMillis()
@@ -110,6 +112,49 @@ object AttachmentSerializer {
                             sizeBytes = obj.optLong("sizeBytes", 0L)
                         )
                     )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+}
+
+data class ChatSourceLink(
+    val title: String,
+    val url: String
+)
+
+object SourceLinkSerializer {
+    fun toJson(sources: List<ChatSourceLink>): String {
+        if (sources.isEmpty()) return "[]"
+        val array = JSONArray()
+        sources.forEach { item ->
+            val obj = JSONObject().apply {
+                put("title", item.title)
+                put("url", item.url)
+            }
+            array.put(obj)
+        }
+        return array.toString()
+    }
+
+    fun fromJson(raw: String): List<ChatSourceLink> {
+        if (raw.isBlank() || raw == "[]") return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            buildList(array.length()) {
+                for (i in 0 until array.length()) {
+                    val obj = array.getJSONObject(i)
+                    val url = obj.optString("url", "").trim()
+                    if (url.isNotEmpty()) {
+                        add(
+                            ChatSourceLink(
+                                title = obj.optString("title", url).ifBlank { url },
+                                url = url
+                            )
+                        )
+                    }
                 }
             }
         } catch (_: Exception) {

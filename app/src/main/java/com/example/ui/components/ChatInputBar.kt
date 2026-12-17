@@ -2,8 +2,6 @@ package com.example.ui.components
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,10 +33,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Videocam
@@ -74,9 +71,8 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.MediaAttachmentHelper
 import com.example.data.local.ChatAttachment
+import com.example.data.local.ChatMessageEntity
 import com.example.ui.theme.LocalAskMeColors
-import com.example.voice.VoiceCaptureMode
-import com.example.voice.VoiceUiState
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -87,11 +83,10 @@ fun ChatInputBar(
     pendingAttachments: List<ChatAttachment>,
     isAttachingMedia: Boolean,
     isStreaming: Boolean,
-    voiceState: VoiceUiState,
+    editingMessage: ChatMessageEntity?,
+    onCancelEdit: () -> Unit,
     onSendClick: () -> Unit,
     onStopClick: () -> Unit,
-    onMicClick: () -> Unit,
-    onStopVoiceCapture: (Boolean) -> Unit,
     onRemoveAttachment: (String) -> Unit,
     onPickPhotos: () -> Unit,
     onOpenCamera: () -> Unit,
@@ -104,7 +99,6 @@ fun ChatInputBar(
 
     val canSend = !isStreaming &&
         !isAttachingMedia &&
-        !voiceState.isCapturing &&
         (inputText.isNotBlank() || pendingAttachments.isNotEmpty())
 
     Box(
@@ -128,23 +122,21 @@ fun ChatInputBar(
             Column(
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
             ) {
-                // Live Voice Capture Indicator Bar
+                // Active Edit Indicator Banner
                 AnimatedVisibility(
-                    visible = voiceState.isCapturing,
+                    visible = editingMessage != null,
                     enter = expandVertically() + fadeIn(),
                     exit = shrinkVertically() + fadeOut()
                 ) {
-                    VoiceCaptureBanner(
-                        voiceState = voiceState,
-                        onCancel = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onStopVoiceCapture(true)
-                        },
-                        onConfirm = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onStopVoiceCapture(false)
-                        }
-                    )
+                    editingMessage?.let { target ->
+                        EditingMessageBanner(
+                            originalText = target.text,
+                            onCancel = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onCancelEdit()
+                            }
+                        )
+                    }
                 }
 
                 // Pending Attachment Previews
@@ -241,41 +233,6 @@ fun ChatInputBar(
                     }
 
                     Spacer(modifier = Modifier.width(2.dp))
-
-                    // Voice Microphone Button
-                    IconButton(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onMicClick()
-                        },
-                        enabled = !isStreaming,
-                        modifier = Modifier.testTag("voice_mic_button")
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (voiceState.isCapturing) {
-                                        askMeColors.accentContainer
-                                    } else {
-                                        Color.Transparent
-                                    }
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (voiceState.isCapturing) Icons.Rounded.GraphicEq else Icons.Rounded.Mic,
-                                contentDescription = if (voiceState.isCapturing) "Stop voice input" else "Voice input",
-                                tint = when {
-                                    isStreaming -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                                    voiceState.isCapturing -> askMeColors.accent
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
-                    }
 
                     // Dynamic Send / Stop Button
                     AnimatedContent(
@@ -549,17 +506,14 @@ private fun PendingAttachmentPreview(
 }
 
 @Composable
-private fun VoiceCaptureBanner(
-    voiceState: VoiceUiState,
-    onCancel: () -> Unit,
-    onConfirm: () -> Unit
+private fun EditingMessageBanner(
+    originalText: String,
+    onCancel: () -> Unit
 ) {
     val askMeColors = LocalAskMeColors.current
-    val level = voiceState.audioLevel.coerceIn(0.08f, 1f)
-
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = askMeColors.accentContainer.copy(alpha = 0.55f),
+        color = askMeColors.accentContainer.copy(alpha = 0.5f),
         border = BorderStroke(1.dp, askMeColors.accent.copy(alpha = 0.35f)),
         modifier = Modifier
             .fillMaxWidth()
@@ -571,76 +525,39 @@ private fun VoiceCaptureBanner(
                 .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Animated 5-bar voice level indicator
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.height(22.dp)
-            ) {
-                val multipliers = listOf(0.45f, 0.85f, 1f, 0.75f, 0.5f)
-                multipliers.forEachIndexed { idx, mult ->
-                    val targetHeight by animateDpAsState(
-                        targetValue = (6f + 16f * level * mult).dp,
-                        animationSpec = tween(durationMillis = 90 + idx * 15),
-                        label = "voice_bar_$idx"
-                    )
-                    Box(
-                        modifier = Modifier
-                            .width(3.dp)
-                            .height(targetHeight)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(askMeColors.accent)
-                    )
-                }
-            }
-
+            Icon(
+                imageVector = Icons.Rounded.Edit,
+                contentDescription = null,
+                tint = askMeColors.accent,
+                modifier = Modifier.size(18.dp)
+            )
             Spacer(modifier = Modifier.width(10.dp))
-
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (voiceState.captureMode == VoiceCaptureMode.AUDIO_CLIP) {
-                        "Recording voice message..."
-                    } else {
-                        "Listening..."
-                    },
+                    text = "Editing message",
                     style = MaterialTheme.typography.labelMedium.copy(
                         color = askMeColors.accent,
                         fontWeight = FontWeight.SemiBold
                     )
                 )
-                if (voiceState.liveTranscript.isNotBlank()) {
-                    Text(
-                        text = voiceState.liveTranscript,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            color = MaterialTheme.colorScheme.onSurface
-                        ),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Text(
+                    text = originalText.ifBlank { "Media attachment" },
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-
             IconButton(
                 onClick = onCancel,
-                modifier = Modifier.testTag("cancel_voice_button")
+                modifier = Modifier.testTag("cancel_edit_button")
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = "Cancel voice input",
+                    contentDescription = "Cancel editing",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
-                )
-            }
-
-            IconButton(
-                onClick = onConfirm,
-                modifier = Modifier.testTag("confirm_voice_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = "Finish voice input",
-                    tint = askMeColors.accent,
-                    modifier = Modifier.size(20.dp)
                 )
             }
         }

@@ -11,12 +11,14 @@ import com.example.data.MediaAttachmentHelper
 import com.example.data.ThemeMode
 import com.example.data.UserPreferencesRepository
 import com.example.data.ai.GeminiChatService
+import com.example.data.ai.StreamChunk
 import com.example.data.local.AppDatabase
 import com.example.data.local.AttachmentSerializer
 import com.example.data.local.ChatAttachment
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.ChatProjectEntity
 import com.example.data.local.ChatSessionEntity
+import com.example.data.local.ChatSourceLink
 import com.example.voice.VoiceController
 import com.example.voice.VoiceUiState
 import com.google.firebase.Firebase
@@ -52,10 +54,15 @@ private const val TAG = "ChatViewModel"
 sealed interface StreamingStatus {
     data object Idle : StreamingStatus
     data object Thinking : StreamingStatus
-    data class Streaming(val sessionId: String, val text: String) : StreamingStatus
+    data class Streaming(
+        val sessionId: String,
+        val text: String,
+        val sources: List<ChatSourceLink> = emptyList()
+    ) : StreamingStatus
 }
 
 enum class HistoryGroup(val label: String) {
+    PINNED("Pinned"),
     TODAY("Today"),
     YESTERDAY("Yesterday"),
     PREVIOUS_7_DAYS("Previous 7 Days"),
@@ -223,6 +230,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val _isAttachingMedia = MutableStateFlow(false)
     val isAttachingMedia: StateFlow<Boolean> = _isAttachingMedia.asStateFlow()
 
+    private val _editingMessage = MutableStateFlow<ChatMessageEntity?>(null)
+    val editingMessage: StateFlow<ChatMessageEntity?> = _editingMessage.asStateFlow()
+
     private val _streamingStatus = MutableStateFlow<StreamingStatus>(StreamingStatus.Idle)
     val streamingStatus: StateFlow<StreamingStatus> = _streamingStatus.asStateFlow()
 
@@ -239,22 +249,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val voiceController = VoiceController(
         context = application,
-        onTranscriptFinalized = { transcript ->
-            val current = _inputText.value
-            _inputText.value = if (current.isBlank()) {
-                transcript
-            } else {
-                "${current.trimEnd()} $transcript"
-            }
-        },
-        onAudioClipRecorded = { attachment ->
-            if (_pendingAttachments.value.size < 4) {
-                _pendingAttachments.value = _pendingAttachments.value + attachment
-            } else {
-                _errorBanner.value = "You can attach up to 4 items per message."
-            }
-        },
-        onVoiceError = { message ->
+        onSpeechError = { message ->
             _errorBanner.value = message
         }
     )
@@ -282,6 +277,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun onSignedOut() {
         stopGenerating()
         voiceController.stopSpeaking()
+        _editingMessage.value = null
         _currentSessionId.value = null
         _activeProjectId.value = null
         _inputText.value = ""
@@ -299,14 +295,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (!enabled) {
             voiceController.stopSpeaking()
         }
-    }
-
-    fun startVoiceInput() {
-        voiceController.startVoiceInput()
-    }
-
-    fun stopVoiceInput(cancel: Boolean = false) {
-        voiceController.stopVoiceInput(cancel)
     }
 
     fun toggleSpeakMessage(messageId: String, text: String) {
@@ -363,6 +351,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (!inActiveProject) {
             _activeProjectId.value = null
         }
+        _editingMessage.value = null
         _currentSessionId.value = null
         _pendingAttachments.value = emptyList()
         _inputText.value = ""
@@ -371,6 +360,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openProject(projectId: String) {
         stopGenerating()
+        _editingMessage.value = null
         _activeProjectId.value = projectId
         _currentSessionId.value = null
         _pendingAttachments.value = emptyList()
@@ -380,6 +370,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exitProject() {
         stopGenerating()
+        _editingMessage.value = null
         _activeProjectId.value = null
         _currentSessionId.value = null
         _pendingAttachments.value = emptyList()
@@ -430,6 +421,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun selectSession(sessionId: String) {
         if (_currentSessionId.value == sessionId) return
         stopGenerating()
+        _editingMessage.value = null
         val matched = sessions.value.firstOrNull { it.id == sessionId }
         if (matched != null) {
             _activeProjectId.value = matched.projectId
@@ -452,10 +444,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun togglePinSession(session: ChatSessionEntity) {
+        viewModelScope.launch {
+            repository.toggleSessionPinned(session.id, !session.isPinned)
+        }
+    }
+
     fun deleteSession(sessionId: String) {
         viewModelScope.launch {
             if (_currentSessionId.value == sessionId) {
                 stopGenerating()
+                _editingMessage.value = null
                 _currentSessionId.value = null
             }
             repository.deleteSession(sessionId)
@@ -499,6 +498,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun clearAllHistory() {
         viewModelScope.launch {
             stopGenerating()
+            _editingMessage.value = null
             _currentSessionId.value = null
             _pendingAttachments.value = emptyList()
             repository.clearAllHistory()
@@ -540,7 +540,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun startEditingMessage(message: ChatMessageEntity) {
+        if (_streamingStatus.value !is StreamingStatus.Idle) return
+        if (message.role != "user") return
+        _editingMessage.value = message
+        _inputText.value = message.text
+        _pendingAttachments.value = AttachmentSerializer.fromJson(message.attachmentsJson)
+        _errorBanner.value = null
+    }
+
+    fun cancelEditingMessage() {
+        _editingMessage.value = null
+        _inputText.value = ""
+        _pendingAttachments.value = emptyList()
+    }
+
     fun sendQuickPrompt(prompt: String) {
+        _editingMessage.value = null
         _inputText.value = prompt
         sendMessage()
     }
@@ -548,19 +564,48 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun sendMessage() {
         if (_streamingStatus.value !is StreamingStatus.Idle) return
         voiceController.stopSpeaking()
-        if (voiceController.state.value.isCapturing) {
-            voiceController.stopVoiceInput(cancel = false)
-        }
+        val editingTarget = _editingMessage.value
         val prompt = _inputText.value.trim()
         val attachments = _pendingAttachments.value
         if (prompt.isEmpty() && attachments.isEmpty()) return
 
+        _editingMessage.value = null
         _inputText.value = ""
         _pendingAttachments.value = emptyList()
         _errorBanner.value = null
 
         viewModelScope.launch {
             val now = System.currentTimeMillis()
+            if (editingTarget != null) {
+                val targetSessionId = editingTarget.sessionId
+                val allMessages = repository.getMessagesOnce(targetSessionId)
+                val editIndex = allMessages.indexOfFirst { it.id == editingTarget.id }
+                val priorMessages = if (editIndex >= 0) {
+                    allMessages.subList(0, editIndex)
+                } else {
+                    allMessages
+                }
+                val projectIdForSession = repository.getSessionById(targetSessionId)?.projectId ?: _activeProjectId.value
+                if (projectIdForSession != null) {
+                    repository.updateProjectTimestamp(projectIdForSession, now)
+                }
+                repository.deleteMessagesFrom(targetSessionId, editingTarget.createdAt)
+                repository.saveMessage(
+                    sessionId = targetSessionId,
+                    role = "user",
+                    text = prompt,
+                    attachments = attachments,
+                    createdAt = now
+                )
+                launchStreamingResponse(
+                    sessionId = targetSessionId,
+                    priorMessages = priorMessages,
+                    userPrompt = prompt,
+                    attachments = attachments
+                )
+                return@launch
+            }
+
             val projectIdForSession = _activeProjectId.value
             val sessionId = _currentSessionId.value ?: run {
                 val newId = UUID.randomUUID().toString()
@@ -665,6 +710,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             val rawBuffer = StringBuilder()
+            var collectedSources = emptyList<ChatSourceLink>()
             var displayedLength = 0
             var streamCompleted = false
 
@@ -677,7 +723,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         displayedLength = nextBoundary
                         _streamingStatus.value = StreamingStatus.Streaming(
                             sessionId = sessionId,
-                            text = rawBuffer.substring(0, displayedLength)
+                            text = rawBuffer.substring(0, displayedLength),
+                            sources = collectedSources
                         )
                         delay(8L)
                     } else {
@@ -696,8 +743,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     liveContext = liveContext,
                     projectName = project?.name,
                     projectInstructions = project?.instructions
-                ).collect { delta ->
-                    rawBuffer.append(delta)
+                ).collect { chunk ->
+                    when (chunk) {
+                        is StreamChunk.TextDelta -> rawBuffer.append(chunk.text)
+                        is StreamChunk.GroundingSources -> collectedSources = chunk.sources
+                    }
                 }
                 streamCompleted = true
                 revealJob.join()
@@ -711,6 +761,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         sessionId = sessionId,
                         role = "model",
                         text = finalText,
+                        sources = collectedSources,
                         isError = false
                     )
                     if (autoReadReplies.value) {
@@ -802,7 +853,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             val startOf7Days = startOfToday - 7L * 24L * 60L * 60L * 1000L
 
             val buckets = linkedMapOf(
-                HistoryGroup.TODAY to mutableListOf<ChatSessionEntity>(),
+                HistoryGroup.PINNED to mutableListOf<ChatSessionEntity>(),
+                HistoryGroup.TODAY to mutableListOf(),
                 HistoryGroup.YESTERDAY to mutableListOf(),
                 HistoryGroup.PREVIOUS_7_DAYS to mutableListOf(),
                 HistoryGroup.OLDER to mutableListOf()
@@ -810,6 +862,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
             for (session in sessions) {
                 val bucket = when {
+                    session.isPinned -> HistoryGroup.PINNED
                     session.updatedAt >= startOfToday -> HistoryGroup.TODAY
                     session.updatedAt >= startOfYesterday -> HistoryGroup.YESTERDAY
                     session.updatedAt >= startOf7Days -> HistoryGroup.PREVIOUS_7_DAYS

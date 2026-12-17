@@ -25,13 +25,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,6 +51,15 @@ fun MarkdownRenderer(
     val blocks = remember(markdown) { MarkdownParser.parse(markdown) }
     val askMeColors = LocalAskMeColors.current
     val textColor = MaterialTheme.colorScheme.onSurface
+    val uriHandler = LocalUriHandler.current
+    val openExternalUrl = remember(uriHandler) {
+        { rawUrl: String ->
+            val normalized = normalizeWebUrl(rawUrl)
+            if (normalized != null) {
+                runCatching { uriHandler.openUri(normalized) }
+            }
+        }
+    }
 
     Column(
         modifier = modifier,
@@ -69,7 +82,8 @@ fun MarkdownRenderer(
                                 text = block.text + cursorSuffix,
                                 inlineCodeBg = askMeColors.inlineCodeBackground,
                                 inlineCodeFg = askMeColors.inlineCodeText,
-                                linkColor = askMeColors.accent
+                                linkColor = askMeColors.accent,
+                                onOpenUrl = openExternalUrl
                             ),
                             style = headingStyle.copy(color = textColor),
                             modifier = Modifier.padding(top = if (index == 0) 0.dp else 6.dp)
@@ -85,7 +99,10 @@ fun MarkdownRenderer(
                 }
 
                 is MarkdownBlock.Table -> {
-                    MarkdownTable(block = block)
+                    MarkdownTable(
+                        block = block,
+                        onOpenUrl = openExternalUrl
+                    )
                 }
 
                 is MarkdownBlock.BlockQuote -> {
@@ -108,7 +125,8 @@ fun MarkdownRenderer(
                                     text = block.text + cursorSuffix,
                                     inlineCodeBg = askMeColors.inlineCodeBackground,
                                     inlineCodeFg = askMeColors.inlineCodeText,
-                                    linkColor = askMeColors.accent
+                                    linkColor = askMeColors.accent,
+                                    onOpenUrl = openExternalUrl
                                 ),
                                 style = MaterialTheme.typography.bodyLarge.copy(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -140,7 +158,8 @@ fun MarkdownRenderer(
                                     text = block.text + cursorSuffix,
                                     inlineCodeBg = askMeColors.inlineCodeBackground,
                                     inlineCodeFg = askMeColors.inlineCodeText,
-                                    linkColor = askMeColors.accent
+                                    linkColor = askMeColors.accent,
+                                    onOpenUrl = openExternalUrl
                                 ),
                                 style = MaterialTheme.typography.bodyLarge.copy(color = textColor),
                                 modifier = Modifier.weight(1f)
@@ -169,7 +188,8 @@ fun MarkdownRenderer(
                                     text = block.text + cursorSuffix,
                                     inlineCodeBg = askMeColors.inlineCodeBackground,
                                     inlineCodeFg = askMeColors.inlineCodeText,
-                                    linkColor = askMeColors.accent
+                                    linkColor = askMeColors.accent,
+                                    onOpenUrl = openExternalUrl
                                 ),
                                 style = MaterialTheme.typography.bodyLarge.copy(color = textColor),
                                 modifier = Modifier.weight(1f)
@@ -192,7 +212,8 @@ fun MarkdownRenderer(
                                 text = block.text + cursorSuffix,
                                 inlineCodeBg = askMeColors.inlineCodeBackground,
                                 inlineCodeFg = askMeColors.inlineCodeText,
-                                linkColor = askMeColors.accent
+                                linkColor = askMeColors.accent,
+                                onOpenUrl = openExternalUrl
                             ),
                             style = MaterialTheme.typography.bodyLarge.copy(color = textColor)
                         )
@@ -204,7 +225,10 @@ fun MarkdownRenderer(
 }
 
 @Composable
-private fun MarkdownTable(block: MarkdownBlock.Table) {
+private fun MarkdownTable(
+    block: MarkdownBlock.Table,
+    onOpenUrl: (String) -> Unit
+) {
     val askMeColors = LocalAskMeColors.current
     val columnCount = maxOf(
         block.headers.size,
@@ -234,7 +258,8 @@ private fun MarkdownTable(block: MarkdownBlock.Table) {
                                 text = cellText,
                                 inlineCodeBg = askMeColors.inlineCodeBackground,
                                 inlineCodeFg = askMeColors.inlineCodeText,
-                                linkColor = askMeColors.accent
+                                linkColor = askMeColors.accent,
+                                onOpenUrl = onOpenUrl
                             ),
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontWeight = FontWeight.SemiBold,
@@ -260,7 +285,8 @@ private fun MarkdownTable(block: MarkdownBlock.Table) {
                                     text = cellText,
                                     inlineCodeBg = askMeColors.inlineCodeBackground,
                                     inlineCodeFg = askMeColors.inlineCodeText,
-                                    linkColor = askMeColors.accent
+                                    linkColor = askMeColors.accent,
+                                    onOpenUrl = onOpenUrl
                                 ),
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     color = MaterialTheme.colorScheme.onSurface
@@ -277,12 +303,33 @@ private fun MarkdownTable(block: MarkdownBlock.Table) {
     }
 }
 
+private val BARE_URL_PREFIX_REGEX = Regex("^https?://[^\\s<>\\[\\]()\"']+")
+
+private fun normalizeWebUrl(raw: String): String? {
+    val trimmed = raw.trim()
+    val withScheme = when {
+        trimmed.startsWith("https://", ignoreCase = true) ||
+            trimmed.startsWith("http://", ignoreCase = true) -> trimmed
+        trimmed.startsWith("www.", ignoreCase = true) -> "https://$trimmed"
+        else -> return null
+    }
+    return withScheme
+}
+
 fun parseInlineMarkdown(
     text: String,
     inlineCodeBg: Color,
     inlineCodeFg: Color,
-    linkColor: Color
+    linkColor: Color,
+    onOpenUrl: ((String) -> Unit)? = null
 ): AnnotatedString {
+    val linkStyles = TextLinkStyles(
+        style = SpanStyle(
+            color = linkColor,
+            textDecoration = TextDecoration.Underline,
+            fontWeight = FontWeight.Medium
+        )
+    )
     return buildAnnotatedString {
         var i = 0
         val len = text.length
@@ -351,16 +398,52 @@ fun parseInlineMarkdown(
                     val closeParen = text.indexOf(')', closeBracket + 2)
                     if (closeParen != -1) {
                         val label = text.substring(i + 1, closeBracket)
-                        withStyle(
-                            SpanStyle(
-                                color = linkColor,
-                                textDecoration = TextDecoration.Underline,
-                                fontWeight = FontWeight.Medium
-                            )
-                        ) {
-                            append(label)
+                        val rawUrl = text.substring(closeBracket + 2, closeParen)
+                        val safeUrl = normalizeWebUrl(rawUrl)
+                        if (safeUrl != null) {
+                            withLink(
+                                LinkAnnotation.Url(
+                                    url = safeUrl,
+                                    styles = linkStyles,
+                                    linkInteractionListener = onOpenUrl?.let { opener ->
+                                        LinkInteractionListener { opener(safeUrl) }
+                                    }
+                                )
+                            ) {
+                                append(label)
+                            }
+                        } else {
+                            withStyle(linkStyles.style ?: SpanStyle(color = linkColor)) {
+                                append(label)
+                            }
                         }
                         i = closeParen + 1
+                        continue
+                    }
+                }
+            }
+
+            // Bare URL https://... or http://...
+            if (text.startsWith("https://", i, ignoreCase = true) ||
+                text.startsWith("http://", i, ignoreCase = true)
+            ) {
+                val match = BARE_URL_PREFIX_REGEX.find(text.substring(i))
+                if (match != null) {
+                    val rawMatch = match.value.trimEnd('.', ',', ';', ':', '!', '?')
+                    val safeUrl = normalizeWebUrl(rawMatch)
+                    if (safeUrl != null) {
+                        withLink(
+                            LinkAnnotation.Url(
+                                url = safeUrl,
+                                styles = linkStyles,
+                                linkInteractionListener = onOpenUrl?.let { opener ->
+                                    LinkInteractionListener { opener(safeUrl) }
+                                }
+                            )
+                        ) {
+                            append(rawMatch)
+                        }
+                        i += rawMatch.length
                         continue
                     }
                 }

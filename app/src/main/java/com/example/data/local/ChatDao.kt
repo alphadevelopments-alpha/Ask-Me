@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ChatDao {
-    @Query("SELECT * FROM chat_sessions ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM chat_sessions ORDER BY isPinned DESC, updatedAt DESC")
     fun observeAllSessions(): Flow<List<ChatSessionEntity>>
 
     @Query(
@@ -19,7 +19,7 @@ interface ChatDao {
                SELECT DISTINCT sessionId FROM chat_messages
                WHERE INSTR(LOWER(text), LOWER(:query)) > 0
            )
-        ORDER BY updatedAt DESC
+        ORDER BY isPinned DESC, updatedAt DESC
         """
     )
     fun searchSessions(query: String): Flow<List<ChatSessionEntity>>
@@ -32,6 +32,9 @@ interface ChatDao {
 
     @Query("UPDATE chat_sessions SET title = :title WHERE id = :sessionId")
     suspend fun updateSessionTitle(sessionId: String, title: String)
+
+    @Query("UPDATE chat_sessions SET isPinned = :isPinned WHERE id = :sessionId")
+    suspend fun updateSessionPinned(sessionId: String, isPinned: Boolean)
 
     @Query("UPDATE chat_sessions SET updatedAt = :updatedAt WHERE id = :sessionId")
     suspend fun updateSessionUpdatedAt(sessionId: String, updatedAt: Long)

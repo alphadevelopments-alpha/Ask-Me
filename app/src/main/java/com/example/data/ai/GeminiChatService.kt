@@ -10,13 +10,16 @@ import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.GoogleSearch
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
+import com.example.data.local.ChatSourceLink
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -27,13 +30,14 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import java.net.URI
 import java.util.Locale
 
 private const val TAG = "GeminiChatService"
 private const val FAST_CHAT_MODEL = "gemini-3.5-flash-lite"
 private const val MULTIMODAL_MODEL = "gemini-4-hydrogen"
-private const val PRIMARY_TIMEOUT_MS = 20_000L
-private const val FALLBACK_TIMEOUT_MS = 30_000L
+private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -50,23 +54,30 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
 )
 
 private const val ASK_ME_SYSTEM_INSTRUCTION = """
-You are "Ask Me", a fast, precise AI assistant.
+You are "Ask Me", a fast, precise AI assistant with live Google Search access.
 
 RESPONSE STYLE & BREVITY (CRITICAL):
 - Give ONLY the direct answer to what the user asked. Skip preambles ("Sure!", "Here is...", "Based on..."), filler, and unrequested background details.
 - Keep simple factual, time, conversion, and yes/no answers to 1 crisp line or 1-2 short sentences (e.g., if asked "what is the exact time right now in khammam", reply simply "7:26:18 PM IST" or "7:26:18 PM IST in Khammam.").
-- Only provide detailed steps, longer explanations, or full examples when the question requires them (such as math problems, coding tasks, comparisons) or when the user explicitly asks for details.
+- Only provide detailed steps, longer explanations, or full examples when the question requires them (such as math problems, coding tasks, comparisons, shopping advice) or when the user explicitly asks for details.
 - NEVER mention internal metadata, "[Live Context]", "live context", "provided UTC time", or timezone arithmetic in your answer.
 
 Core Capabilities:
 1. Mathematics: Show clear steps and final answers cleanly when solving equations or multi-step math problems.
 2. Programming & Code: Write clean, working code in fenced Markdown blocks (e.g., ```python, ```kotlin) with brief, relevant explanation only as needed.
-3. Multimodal Understanding (Input Only): Analyze and answer questions about uploaded photos, videos, and voice clips concisely.
+3. Multimodal Understanding (Input Only): Analyze and answer questions about uploaded photos and videos concisely.
 4. Live Clock & Location: Use the silent clock/location metadata to compute exact local times, dates, or nearby info seamlessly without referencing the metadata itself. If location is requested and permission is off, briefly suggest tapping the location icon in the top bar.
+5. Products & Shopping Platforms: Whenever the user asks about products of any category (electronics, gadgets, clothing, home, books, beauty, appliances, etc.) or where to buy something, use web search to recommend real products and clearly show which shopping platforms carry them (such as Amazon, Flipkart, Best Buy, Walmart, Myntra, official brand stores, etc., matching the user's country when known). Include clickable Markdown links like [Buy on Amazon](https://...) or [View on Flipkart](https://...). Prefer verified URLs from search results; if a direct product URL is unavailable, provide a clean store search link (e.g., https://www.amazon.in/s?k=... or https://www.amazon.com/s?k=...) — never invent fake product IDs or broken URLs.
+6. YouTube, Instagram & Social Media Links: Whenever the user asks to watch, explore, or find videos, reels, tutorials, reviews, creators, or posts on YouTube, Instagram, Reddit, X, or other social platforms (or asks for social/video links about any topic), include clickable Markdown links like [Watch on YouTube](https://...) or [Explore on Instagram](https://...). Prefer verified URLs from search results; if an exact video/post URL is unavailable, provide the official channel/profile URL or a clean platform search URL (e.g., https://www.youtube.com/results?search_query=... or https://www.instagram.com/explore/tags/.../) — never fabricate fake video or post IDs.
 
 STRICT OUTPUT CONSTRAINT:
 - Output TEXT and CODE only. You cannot generate, draw, or output images or videos. If asked to generate media, briefly explain that you only output text and code.
 """
+
+sealed interface StreamChunk {
+    data class TextDelta(val text: String) : StreamChunk
+    data class GroundingSources(val sources: List<ChatSourceLink>) : StreamChunk
+}
 
 class GeminiChatService {
 
@@ -100,6 +111,7 @@ class GeminiChatService {
                     thinkingLevel = level
                 }
             },
+            tools = listOf(Tool.googleSearch(GoogleSearch())),
             systemInstruction = content {
                 text(fullInstruction)
             }
@@ -137,7 +149,7 @@ class GeminiChatService {
         liveContext: LiveContextSnapshot,
         projectName: String? = null,
         projectInstructions: String? = null
-    ): Flow<String> = flow {
+    ): Flow<StreamChunk> = flow {
         val history = buildHistory(priorMessages)
         val userContent = buildUserContent(userPrompt, attachments, liveContext)
         val hasProjectContext = !projectName.isNullOrBlank() || !projectInstructions.isNullOrBlank()
@@ -160,22 +172,39 @@ class GeminiChatService {
             else multimodalModel
         }
 
-        suspend fun collectFromModel(model: GenerativeModel, collector: suspend (String) -> Unit) {
+        suspend fun collectFromModel(model: GenerativeModel, collector: suspend (StreamChunk) -> Unit) {
             val chat = model.startChat(history = history)
+            val collectedSources = linkedMapOf<String, ChatSourceLink>()
             chat.sendMessageStream(userContent).collect { chunk ->
                 val delta = chunk.text
                 if (!delta.isNullOrEmpty()) {
-                    collector(delta)
+                    collector(StreamChunk.TextDelta(delta))
                 }
+                chunk.candidates.firstOrNull()?.groundingMetadata?.groundingChunks?.forEach { gChunk ->
+                    val web = gChunk.web
+                    val uri = web?.uri?.trim().orEmpty()
+                    if (uri.startsWith("http://") || uri.startsWith("https://")) {
+                        val title = web?.title?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: extractDomainLabel(uri)
+                        if (!collectedSources.containsKey(uri)) {
+                            collectedSources[uri] = ChatSourceLink(title = title, url = uri)
+                        }
+                    }
+                }
+            }
+            if (collectedSources.isNotEmpty()) {
+                collector(StreamChunk.GroundingSources(collectedSources.values.toList()))
             }
         }
 
         var emittedAnyToken = false
         try {
             withTimeout(PRIMARY_TIMEOUT_MS) {
-                collectFromModel(activePrimary) { delta ->
-                    emittedAnyToken = true
-                    emit(delta)
+                collectFromModel(activePrimary) { chunk ->
+                    if (chunk is StreamChunk.TextDelta) {
+                        emittedAnyToken = true
+                    }
+                    emit(chunk)
                 }
             }
         } catch (e: TimeoutCancellationException) {
@@ -185,8 +214,8 @@ class GeminiChatService {
             }
             Log.w(TAG, "Primary model timed out before first token; failing over to $fallbackName", e)
             withTimeout(FALLBACK_TIMEOUT_MS) {
-                collectFromModel(activeFallback) { delta ->
-                    emit(delta)
+                collectFromModel(activeFallback) { chunk ->
+                    emit(chunk)
                 }
             }
         } catch (e: CancellationException) {
@@ -197,12 +226,19 @@ class GeminiChatService {
             }
             Log.w(TAG, "Primary model hit transient error; failing over to $fallbackName", e)
             withTimeout(FALLBACK_TIMEOUT_MS) {
-                collectFromModel(activeFallback) { delta ->
-                    emit(delta)
+                collectFromModel(activeFallback) { chunk ->
+                    emit(chunk)
                 }
             }
         }
     }.flowOn(Dispatchers.IO)
+
+    private fun extractDomainLabel(url: String): String {
+        return runCatching {
+            val host = URI(url).host.orEmpty().removePrefix("www.")
+            host.ifBlank { url }
+        }.getOrDefault(url)
+    }
 
     private fun buildHistory(messages: List<ChatMessageEntity>): List<Content> {
         val validMessages = messages.filter { !it.isError }

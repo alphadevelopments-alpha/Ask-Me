@@ -8,8 +8,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,19 +29,26 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,30 +71,40 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.MediaAttachmentHelper
 import com.example.data.local.AttachmentSerializer
 import com.example.data.local.ChatAttachment
 import com.example.data.local.ChatMessageEntity
+import com.example.data.local.ChatSourceLink
+import com.example.data.local.SourceLinkSerializer
 import com.example.ui.markdown.MarkdownRenderer
 import com.example.ui.theme.LocalAskMeColors
 import kotlinx.coroutines.delay
 import java.io.File
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun UserMessageBubble(
     message: ChatMessageEntity,
+    isEditDisabled: Boolean,
+    onCopyMessage: () -> Unit,
+    onEditMessage: () -> Unit,
     onAttachmentClick: (ChatAttachment) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val askMeColors = LocalAskMeColors.current
+    val clipboardManager = LocalClipboardManager.current
+    val haptic = LocalHapticFeedback.current
     val attachments = remember(message.attachmentsJson) {
         AttachmentSerializer.fromJson(message.attachmentsJson)
     }
+    var showActionsMenu by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -104,39 +123,103 @@ fun UserMessageBubble(
                 attachments.forEach { attachment ->
                     AttachmentThumbnailCard(
                         attachment = attachment,
-                        onClick = { onAttachmentClick(attachment) }
+                        onClick = { onAttachmentClick(attachment) },
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            showActionsMenu = true
+                        }
                     )
                 }
             }
         }
 
-        if (message.text.isNotBlank()) {
-            Surface(
-                shape = RoundedCornerShape(
+        Box(contentAlignment = Alignment.TopEnd) {
+            if (message.text.isNotBlank()) {
+                val bubbleShape = RoundedCornerShape(
                     topStart = 22.dp,
                     topEnd = 22.dp,
                     bottomStart = 22.dp,
                     bottomEnd = 6.dp
-                ),
-                color = askMeColors.userBubble,
-                modifier = Modifier.widthIn(max = 320.dp)
+                )
+                Surface(
+                    shape = bubbleShape,
+                    color = askMeColors.userBubble,
+                    modifier = Modifier
+                        .widthIn(max = 320.dp)
+                        .clip(bubbleShape)
+                        .combinedClickable(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                showActionsMenu = true
+                            },
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                showActionsMenu = true
+                            }
+                        )
+                        .testTag("user_message_bubble")
+                ) {
+                    Text(
+                        text = message.text,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            color = askMeColors.onUserBubble
+                        ),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
+                    )
+                }
+            }
+
+            DropdownMenu(
+                expanded = showActionsMenu,
+                onDismissRequest = { showActionsMenu = false }
             ) {
-                Text(
-                    text = message.text,
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        color = askMeColors.onUserBubble
-                    ),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
+                if (message.text.isNotBlank()) {
+                    DropdownMenuItem(
+                        text = { Text("Copy") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        onClick = {
+                            showActionsMenu = false
+                            clipboardManager.setText(AnnotatedString(message.text))
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onCopyMessage()
+                        },
+                        modifier = Modifier.testTag("user_message_copy_option")
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text("Edit") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    enabled = !isEditDisabled,
+                    onClick = {
+                        showActionsMenu = false
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onEditMessage()
+                    },
+                    modifier = Modifier.testTag("user_message_edit_option")
                 )
             }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AttachmentThumbnailCard(
     attachment: ChatAttachment,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val askMeColors = LocalAskMeColors.current
@@ -147,7 +230,10 @@ fun AttachmentThumbnailCard(
         modifier = modifier
             .size(104.dp)
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (attachment.isAudio) {
@@ -251,6 +337,9 @@ fun AiMessageBubble(
         AiAvatarBadge()
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
+            val sources = remember(message.sourcesJson) {
+                SourceLinkSerializer.fromJson(message.sourcesJson)
+            }
             if (message.isError) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -278,6 +367,10 @@ fun AiMessageBubble(
                 }
             } else {
                 MarkdownRenderer(markdown = message.text)
+                if (sources.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    GroundedSourcesSection(sources = sources)
+                }
             }
 
             Spacer(modifier = Modifier.height(4.dp))
@@ -379,6 +472,7 @@ fun AiMessageBubble(
 @Composable
 fun StreamingAiBubble(
     text: String,
+    sources: List<ChatSourceLink> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -389,11 +483,88 @@ fun StreamingAiBubble(
     ) {
         AiAvatarBadge()
         Spacer(modifier = Modifier.width(12.dp))
-        MarkdownRenderer(
-            markdown = text,
-            showStreamingCursor = true,
-            modifier = Modifier.weight(1f)
+        Column(modifier = Modifier.weight(1f)) {
+            MarkdownRenderer(
+                markdown = text,
+                showStreamingCursor = true
+            )
+            if (sources.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                GroundedSourcesSection(sources = sources)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GroundedSourcesSection(
+    sources: List<ChatSourceLink>,
+    modifier: Modifier = Modifier
+) {
+    val askMeColors = LocalAskMeColors.current
+    val uriHandler = LocalUriHandler.current
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = "Sources & Links",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            sources.take(6).forEach { source ->
+                val lowerLabel = "${source.title} ${source.url}".lowercase()
+                val leadingIcon = when {
+                    listOf(
+                        "amazon", "flipkart", "myntra", "ebay", "walmart",
+                        "bestbuy", "target", "nykaa", "ajio", "meesho", "shop"
+                    ).any { it in lowerLabel } -> Icons.Rounded.ShoppingBag
+                    listOf("youtube", "youtu.be", "vimeo", "twitch").any { it in lowerLabel } ->
+                        Icons.Rounded.PlayCircleOutline
+                    else -> Icons.Rounded.Language
+                }
+                Surface(
+                    onClick = { runCatching { uriHandler.openUri(source.url) } },
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, askMeColors.subtleBorder),
+                    modifier = Modifier.testTag("grounded_source_chip")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = leadingIcon,
+                            contentDescription = null,
+                            tint = askMeColors.accent,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = source.title,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 170.dp)
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = "Open link",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

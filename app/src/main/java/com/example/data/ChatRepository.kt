@@ -6,6 +6,8 @@ import com.example.data.local.ChatDao
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.ChatProjectEntity
 import com.example.data.local.ChatSessionEntity
+import com.example.data.local.ChatSourceLink
+import com.example.data.local.SourceLinkSerializer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -105,6 +107,10 @@ class ChatRepository(
         }
     }
 
+    suspend fun toggleSessionPinned(sessionId: String, isPinned: Boolean) {
+        chatDao.updateSessionPinned(sessionId, isPinned)
+    }
+
     suspend fun updateSessionTimestamp(sessionId: String, timestamp: Long = System.currentTimeMillis()) {
         chatDao.updateSessionUpdatedAt(sessionId, timestamp)
     }
@@ -135,6 +141,7 @@ class ChatRepository(
         role: String,
         text: String,
         attachments: List<ChatAttachment> = emptyList(),
+        sources: List<ChatSourceLink> = emptyList(),
         isError: Boolean = false,
         createdAt: Long = System.currentTimeMillis()
     ): ChatMessageEntity {
@@ -143,6 +150,7 @@ class ChatRepository(
             role = role,
             text = text,
             attachmentsJson = AttachmentSerializer.toJson(attachments),
+            sourcesJson = SourceLinkSerializer.toJson(sources),
             isError = isError,
             createdAt = createdAt
         )

@@ -1,8 +1,11 @@
 package com.example
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.LinkAnnotation
 import com.example.data.local.ChatSessionEntity
 import com.example.ui.markdown.MarkdownBlock
 import com.example.ui.markdown.MarkdownParser
+import com.example.ui.markdown.parseInlineMarkdown
 import com.example.ui.viewmodel.ChatViewModel
 import com.example.ui.viewmodel.HistoryGroup
 import com.example.voice.VoiceController
@@ -97,6 +100,24 @@ class AskMeLogicTest {
     }
 
     @Test
+    fun groupSessionsChronologically_placesPinnedChatsFirstAtTop() {
+        val now = System.currentTimeMillis()
+        val tenDaysAgo = now - 10L * 24L * 60L * 60L * 1000L
+
+        val sessions = listOf(
+            ChatSessionEntity(id = "pinned_old", title = "Pinned older", isPinned = true, updatedAt = tenDaysAgo),
+            ChatSessionEntity(id = "recent", title = "Recent chat", isPinned = false, updatedAt = now)
+        )
+
+        val grouped = ChatViewModel.groupSessionsChronologically(sessions)
+        assertEquals(2, grouped.size)
+        assertEquals(HistoryGroup.PINNED, grouped[0].group)
+        assertEquals("pinned_old", grouped[0].sessions.first().id)
+        assertEquals(HistoryGroup.TODAY, grouped[1].group)
+        assertEquals("recent", grouped[1].sessions.first().id)
+    }
+
+    @Test
     fun cleanMarkdownForSpeech_stripsCodeBlocksAndFormatting() {
         val raw = """
             ## Answer
@@ -108,5 +129,37 @@ class AskMeLogicTest {
 
         val cleaned = VoiceController.cleanMarkdownForSpeech(raw)
         assertEquals("Answer Here is bold code and a link. Code snippet included.", cleaned)
+    }
+
+    @Test
+    fun parseInlineMarkdown_attachesClickableUrlAnnotationsToMarkdownAndBareUrls() {
+        val input = "Buy on [Amazon](https://www.amazon.com/dp/B09XS7JWHH) or watch https://www.youtube.com/watch?v=dQw4w9WgXcQ."
+        val annotated = parseInlineMarkdown(
+            text = input,
+            inlineCodeBg = Color.LightGray,
+            inlineCodeFg = Color.Black,
+            linkColor = Color.Blue
+        )
+
+        val links = annotated.getLinkAnnotations(0, annotated.length)
+        assertEquals(2, links.size)
+        assertEquals("https://www.amazon.com/dp/B09XS7JWHH", (links[0].item as LinkAnnotation.Url).url)
+        assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", (links[1].item as LinkAnnotation.Url).url)
+    }
+
+    @Test
+    fun parseInlineMarkdown_preservesInstagramAndShoppingLinksWithQueryParams() {
+        val input = "Check [Instagram](https://www.instagram.com/explore/tags/tech/) and https://www.flipkart.com/search?q=earbuds, today!"
+        val annotated = parseInlineMarkdown(
+            text = input,
+            inlineCodeBg = Color.LightGray,
+            inlineCodeFg = Color.Black,
+            linkColor = Color.Blue
+        )
+
+        val links = annotated.getLinkAnnotations(0, annotated.length)
+        assertEquals(2, links.size)
+        assertEquals("https://www.instagram.com/explore/tags/tech/", (links[0].item as LinkAnnotation.Url).url)
+        assertEquals("https://www.flipkart.com/search?q=earbuds", (links[1].item as LinkAnnotation.Url).url)
     }
 }

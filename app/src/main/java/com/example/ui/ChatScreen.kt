@@ -139,6 +139,7 @@ fun ChatScreen(
     val inputText by viewModel.inputText.collectAsStateWithLifecycle()
     val pendingAttachments by viewModel.pendingAttachments.collectAsStateWithLifecycle()
     val isAttachingMedia by viewModel.isAttachingMedia.collectAsStateWithLifecycle()
+    val editingMessage by viewModel.editingMessage.collectAsStateWithLifecycle()
     val streamingStatus by viewModel.streamingStatus.collectAsStateWithLifecycle()
     val errorBanner by viewModel.errorBanner.collectAsStateWithLifecycle()
     val hasLocationPermission by viewModel.hasLocationPermission.collectAsStateWithLifecycle()
@@ -185,34 +186,6 @@ fun ChatScreen(
 
     val requestLocationPermission: () -> Unit = {
         locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-    }
-
-    val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            viewModel.startVoiceInput()
-        } else {
-            scope.launch {
-                snackbarHostState.showSnackbar("Microphone permission is required for voice access.")
-            }
-        }
-    }
-
-    val onMicClick: () -> Unit = {
-        if (voiceState.isCapturing) {
-            viewModel.stopVoiceInput(cancel = false)
-        } else {
-            val hasMicPermission = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.RECORD_AUDIO
-            ) == PackageManager.PERMISSION_GRANTED
-            if (hasMicPermission) {
-                viewModel.startVoiceInput()
-            } else {
-                recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-            }
-        }
     }
 
     // Zero-permission Photo Picker for images
@@ -304,7 +277,8 @@ fun ChatScreen(
             showNewProjectDialog ||
             projectToEdit != null ||
             sessionToMoveToProject != null ||
-            previewAttachment != null
+            previewAttachment != null ||
+            editingMessage != null
     ) {
         when {
             previewAttachment != null -> previewAttachment = null
@@ -313,6 +287,7 @@ fun ChatScreen(
             sessionToMoveToProject != null -> sessionToMoveToProject = null
             showSettings -> showSettings = false
             drawerState.isOpen -> scope.launch { drawerState.close() }
+            editingMessage != null -> viewModel.cancelEditingMessage()
         }
     }
 
@@ -357,6 +332,7 @@ fun ChatScreen(
                     viewModel.selectSession(sessionId)
                     scope.launch { drawerState.close() }
                 },
+                onTogglePinSession = viewModel::togglePinSession,
                 onRenameSession = viewModel::renameSession,
                 onMoveSessionToProject = { session ->
                     sessionToMoveToProject = session
@@ -544,7 +520,8 @@ fun ChatScreen(
                     pendingAttachments = pendingAttachments,
                     isAttachingMedia = isAttachingMedia,
                     isStreaming = streamingStatus !is StreamingStatus.Idle,
-                    voiceState = voiceState,
+                    editingMessage = editingMessage,
+                    onCancelEdit = viewModel::cancelEditingMessage,
                     onSendClick = {
                         val lower = inputText.lowercase()
                         val asksLocation = LOCATION_QUERY_KEYWORDS.any { it in lower }
@@ -562,8 +539,6 @@ fun ChatScreen(
                         }
                     },
                     onStopClick = viewModel::stopGenerating,
-                    onMicClick = onMicClick,
-                    onStopVoiceCapture = viewModel::stopVoiceInput,
                     onRemoveAttachment = viewModel::removePendingAttachment,
                     onPickPhotos = {
                         photoPickerLauncher.launch(
@@ -638,6 +613,14 @@ fun ChatScreen(
                             if (message.role == "user") {
                                 UserMessageBubble(
                                     message = message,
+                                    isEditDisabled = streamingStatus !is StreamingStatus.Idle,
+                                    onCopyMessage = {
+                                        scope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            snackbarHostState.showSnackbar("Copied to clipboard")
+                                        }
+                                    },
+                                    onEditMessage = { viewModel.startEditingMessage(message) },
                                     onAttachmentClick = { previewAttachment = it }
                                 )
                             } else {
@@ -670,7 +653,10 @@ fun ChatScreen(
                         is StreamingStatus.Streaming -> {
                             if (status.sessionId == currentSessionId) {
                                 item(key = "streaming_bubble") {
-                                    StreamingAiBubble(text = status.text)
+                                    StreamingAiBubble(
+                                        text = status.text,
+                                        sources = status.sources
+                                    )
                                 }
                             }
                         }

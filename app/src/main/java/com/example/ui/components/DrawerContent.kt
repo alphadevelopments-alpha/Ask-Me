@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
@@ -76,6 +78,7 @@ import com.example.data.local.ChatSessionEntity
 import com.example.ui.theme.LocalAskMeColors
 import com.example.ui.viewmodel.AuthAccountUi
 import com.example.ui.viewmodel.ChatViewModel
+import com.example.ui.viewmodel.HistoryGroup
 
 @Composable
 fun DrawerContent(
@@ -93,6 +96,7 @@ fun DrawerContent(
     onEditProject: (ChatProjectEntity) -> Unit,
     onDeleteProject: (String) -> Unit,
     onSessionClick: (String) -> Unit,
+    onTogglePinSession: (ChatSessionEntity) -> Unit,
     onRenameSession: (String, String) -> Unit,
     onMoveSessionToProject: (ChatSessionEntity) -> Unit,
     onShareSession: (ChatSessionEntity) -> Unit,
@@ -335,14 +339,31 @@ fun DrawerContent(
 
                     groupedSessions.forEach { group ->
                         item(key = "header_${group.group.name}") {
-                            Text(
-                                text = group.group.label,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontWeight = FontWeight.SemiBold
-                                ),
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                            )
+                            ) {
+                                if (group.group == HistoryGroup.PINNED) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PushPin,
+                                        contentDescription = null,
+                                        tint = askMeColors.accent,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                                Text(
+                                    text = group.group.label,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        color = if (group.group == HistoryGroup.PINNED) {
+                                            askMeColors.accent
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                )
+                            }
                         }
                         items(group.sessions, key = { it.id }) { session ->
                             val parentProject = session.projectId?.let { projectsById[it] }
@@ -354,6 +375,7 @@ fun DrawerContent(
                                 projectColor = projectColor,
                                 isSelected = session.id == currentSessionId,
                                 onClick = { onSessionClick(session.id) },
+                                onTogglePin = { onTogglePinSession(session) },
                                 onRename = {
                                     sessionToRename = session
                                     renameDraft = session.title
@@ -362,7 +384,8 @@ fun DrawerContent(
                                 onShare = { onShareSession(session) },
                                 onDelete = {
                                     sessionToDelete = session
-                                }
+                                },
+                                modifier = Modifier.animateItem()
                             )
                         }
                     }
@@ -671,11 +694,14 @@ private fun SessionHistoryRow(
     projectColor: Color?,
     isSelected: Boolean,
     onClick: () -> Unit,
+    onTogglePin: () -> Unit,
     onRename: () -> Unit,
     onMoveToProject: () -> Unit,
     onShare: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
+    val askMeColors = LocalAskMeColors.current
     var menuExpanded by remember { mutableStateOf(false) }
 
     Surface(
@@ -686,7 +712,7 @@ private fun SessionHistoryRow(
         } else {
             MaterialTheme.colorScheme.surface
         },
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
@@ -706,13 +732,23 @@ private fun SessionHistoryRow(
             Text(
                 text = session.title,
                 style = MaterialTheme.typography.bodyMedium.copy(
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    fontWeight = if (isSelected || session.isPinned) FontWeight.SemiBold else FontWeight.Normal,
                     color = MaterialTheme.colorScheme.onSurface
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
+
+            if (session.isPinned) {
+                Spacer(modifier = Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.Rounded.PushPin,
+                    contentDescription = "Pinned chat",
+                    tint = askMeColors.accent.copy(alpha = 0.85f),
+                    modifier = Modifier.size(14.dp)
+                )
+            }
 
             Box {
                 IconButton(onClick = { menuExpanded = true }) {
@@ -728,6 +764,24 @@ private fun SessionHistoryRow(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false }
                 ) {
+                    DropdownMenuItem(
+                        text = { Text(if (session.isPinned) "Unpin" else "Pin") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (session.isPinned) {
+                                    Icons.Outlined.PushPin
+                                } else {
+                                    Icons.Rounded.PushPin
+                                },
+                                contentDescription = null
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onTogglePin()
+                        },
+                        modifier = Modifier.testTag("session_pin_option")
+                    )
                     DropdownMenuItem(
                         text = { Text("Rename") },
                         leadingIcon = {
