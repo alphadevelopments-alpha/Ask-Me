@@ -1,0 +1,6 @@
+{
+  "name": "Ask Me",
+  "description": "Ask Me anything. A multimodal AI chat assistant for math, coding, prompt engineering, and photo/video analysis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

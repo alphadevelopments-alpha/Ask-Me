@@ -1,0 +1,112 @@
+package com.example
+
+import com.example.data.local.ChatSessionEntity
+import com.example.ui.markdown.MarkdownBlock
+import com.example.ui.markdown.MarkdownParser
+import com.example.ui.viewmodel.ChatViewModel
+import com.example.ui.viewmodel.HistoryGroup
+import com.example.voice.VoiceController
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Calendar
+
+class AskMeLogicTest {
+
+    @Test
+    fun markdownParser_parsesHeadingsCodeBlocksTablesAndLists() {
+        val sample = """
+            # Solution
+            Here is the **Python** code:
+
+            ```python
+            def add(a, b):
+                return a + b
+            ```
+
+            | Input | Output |
+            | --- | --- |
+            | 2 + 3 | 5 |
+
+            - First bullet
+            1. First step
+            > Verified result
+        """.trimIndent()
+
+        val blocks = MarkdownParser.parse(sample)
+        assertTrue(blocks[0] is MarkdownBlock.Heading)
+        assertEquals("Solution", (blocks[0] as MarkdownBlock.Heading).text)
+
+        assertTrue(blocks[1] is MarkdownBlock.Paragraph)
+
+        val codeBlock = blocks[2] as MarkdownBlock.CodeBlock
+        assertEquals("python", codeBlock.language)
+        assertTrue(codeBlock.code.contains("return a + b"))
+
+        val table = blocks[3] as MarkdownBlock.Table
+        assertEquals(listOf("Input", "Output"), table.headers)
+        assertEquals(listOf("2 + 3", "5"), table.rows.first())
+
+        assertTrue(blocks[4] is MarkdownBlock.BulletItem)
+        assertTrue(blocks[5] is MarkdownBlock.OrderedItem)
+        assertTrue(blocks[6] is MarkdownBlock.BlockQuote)
+    }
+
+    @Test
+    fun markdownParser_supportsUnclosedCodeBlockWhileStreaming() {
+        val streaming = """
+            Let's write Kotlin:
+            ```kotlin
+            fun greet() = println("Hi")
+        """.trimIndent()
+
+        val blocks = MarkdownParser.parse(streaming)
+        assertEquals(2, blocks.size)
+        val codeBlock = blocks[1] as MarkdownBlock.CodeBlock
+        assertEquals("kotlin", codeBlock.language)
+        assertTrue(codeBlock.code.contains("fun greet()"))
+    }
+
+    @Test
+    fun groupSessionsChronologically_bucketsCorrectly() {
+        val now = System.currentTimeMillis()
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 12)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val todayNoon = cal.timeInMillis
+        val yesterdayNoon = todayNoon - 24L * 60L * 60L * 1000L
+        val threeDaysAgo = todayNoon - 3L * 24L * 60L * 60L * 1000L
+        val tenDaysAgo = todayNoon - 10L * 24L * 60L * 60L * 1000L
+
+        val sessions = listOf(
+            ChatSessionEntity(id = "1", title = "Today chat", updatedAt = now),
+            ChatSessionEntity(id = "2", title = "Yesterday chat", updatedAt = yesterdayNoon),
+            ChatSessionEntity(id = "3", title = "Week chat", updatedAt = threeDaysAgo),
+            ChatSessionEntity(id = "4", title = "Old chat", updatedAt = tenDaysAgo)
+        )
+
+        val grouped = ChatViewModel.groupSessionsChronologically(sessions)
+        assertEquals(4, grouped.size)
+        assertEquals(HistoryGroup.TODAY, grouped[0].group)
+        assertEquals(HistoryGroup.YESTERDAY, grouped[1].group)
+        assertEquals(HistoryGroup.PREVIOUS_7_DAYS, grouped[2].group)
+        assertEquals(HistoryGroup.OLDER, grouped[3].group)
+    }
+
+    @Test
+    fun cleanMarkdownForSpeech_stripsCodeBlocksAndFormatting() {
+        val raw = """
+            ## Answer
+            Here is **bold** `code` and a [link](https://example.com).
+            ```python
+            print("hello")
+            ```
+        """.trimIndent()
+
+        val cleaned = VoiceController.cleanMarkdownForSpeech(raw)
+        assertEquals("Answer Here is bold code and a link. Code snippet included.", cleaned)
+    }
+}
