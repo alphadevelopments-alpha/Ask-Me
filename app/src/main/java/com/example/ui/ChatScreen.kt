@@ -157,6 +157,7 @@ fun ChatScreen(
     var projectToEdit by remember { mutableStateOf<ChatProjectEntity?>(null) }
     var sessionToMoveToProject by remember { mutableStateOf<ChatSessionEntity?>(null) }
     var isAuthBusy by remember { mutableStateOf(false) }
+    var authErrorMessage by remember { mutableStateOf<String?>(null) }
     var previewAttachment by remember { mutableStateOf<ChatAttachment?>(null) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
@@ -676,23 +677,26 @@ fun ChatScreen(
         SettingsDialog(
             currentAccount = currentAccount,
             isAuthBusy = isAuthBusy,
+            authError = authErrorMessage,
             currentThemeMode = themeMode,
             hasLocationPermission = hasLocationPermission,
             liveLocationLabel = liveLocationLabel,
             autoReadReplies = autoReadReplies,
             onSignInClick = {
                 isAuthBusy = true
+                authErrorMessage = null
                 GoogleAuthHelper.signInWithGoogle(
                     context = context,
                     credentialManager = credentialManager,
                     scope = scope,
                     onAuthSuccess = {
                         isAuthBusy = false
+                        authErrorMessage = null
                         viewModel.markFirstLaunchAuthCompleted()
                     },
                     onAuthError = { msg ->
                         isAuthBusy = false
-                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                        authErrorMessage = msg
                     },
                     onAuthCancelled = {
                         isAuthBusy = false
@@ -701,6 +705,7 @@ fun ChatScreen(
             },
             onSignOutClick = {
                 isAuthBusy = true
+                authErrorMessage = null
                 GoogleAuthHelper.signOut(
                     credentialManager = credentialManager,
                     scope = scope,
@@ -715,7 +720,10 @@ fun ChatScreen(
             onRequestLocationPermission = requestLocationPermission,
             onToggleAutoReadReplies = viewModel::setAutoReadReplies,
             onClearAllHistory = viewModel::clearAllHistory,
-            onDismiss = { showSettings = false }
+            onDismiss = {
+                authErrorMessage = null
+                showSettings = false
+            }
         )
     }
 

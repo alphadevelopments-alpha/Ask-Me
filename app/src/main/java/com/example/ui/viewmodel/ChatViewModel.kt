@@ -143,13 +143,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         )
 
     val appEntryState: StateFlow<AppEntryState> = combine(
-        preferencesRepository.firstLaunchAuthCompleted,
         preferencesRepository.onboardingCompleted,
         authUserFlow
-    ) { authCompleted, onboardingDone, user ->
-        val isLoggedIn = authCompleted || user != null
+    ) { onboardingDone, user ->
         when {
-            !isLoggedIn -> AppEntryState.Login
+            user == null -> AppEntryState.Login
             !onboardingDone -> AppEntryState.Onboarding
             else -> AppEntryState.MainChat
         }
@@ -157,8 +155,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = run {
-            val isLoggedIn = preferencesRepository.getCachedFirstLaunchAuthCompleted() ||
-                Firebase.auth.currentUser != null
+            val isLoggedIn = Firebase.auth.currentUser != null
             val onboardingDone = preferencesRepository.getCachedOnboardingCompleted()
             when {
                 !isLoggedIn -> AppEntryState.Login
