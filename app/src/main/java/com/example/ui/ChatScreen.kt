@@ -82,13 +82,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
-import com.example.auth.GoogleAuthHelper
 import com.example.data.MediaAttachmentHelper
 import com.example.data.local.ChatAttachment
 import com.example.data.local.ChatProjectEntity
@@ -145,19 +143,15 @@ fun ChatScreen(
     val hasLocationPermission by viewModel.hasLocationPermission.collectAsStateWithLifecycle()
     val liveLocationLabel by viewModel.liveLocationLabel.collectAsStateWithLifecycle()
     val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
-    val currentAccount by viewModel.currentAccount.collectAsStateWithLifecycle()
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
-    val credentialManager by remember(context) { lazy { CredentialManager.create(context) } }
 
     var showSettings by remember { mutableStateOf(false) }
     var showNewProjectDialog by remember { mutableStateOf(false) }
     var projectToEdit by remember { mutableStateOf<ChatProjectEntity?>(null) }
     var sessionToMoveToProject by remember { mutableStateOf<ChatSessionEntity?>(null) }
-    var isAuthBusy by remember { mutableStateOf(false) }
-    var authErrorMessage by remember { mutableStateOf<String?>(null) }
     var previewAttachment by remember { mutableStateOf<ChatAttachment?>(null) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
@@ -301,7 +295,6 @@ fun ChatScreen(
             previewAttachment == null,
         drawerContent = {
             DrawerContent(
-                currentAccount = currentAccount,
                 projects = projects,
                 activeProjectId = activeProject?.id,
                 sessions = sessions,
@@ -675,55 +668,15 @@ fun ChatScreen(
 
     if (showSettings) {
         SettingsDialog(
-            currentAccount = currentAccount,
-            isAuthBusy = isAuthBusy,
-            authError = authErrorMessage,
             currentThemeMode = themeMode,
             hasLocationPermission = hasLocationPermission,
             liveLocationLabel = liveLocationLabel,
             autoReadReplies = autoReadReplies,
-            onSignInClick = {
-                isAuthBusy = true
-                authErrorMessage = null
-                GoogleAuthHelper.signInWithGoogle(
-                    context = context,
-                    credentialManager = credentialManager,
-                    scope = scope,
-                    onAuthSuccess = {
-                        isAuthBusy = false
-                        authErrorMessage = null
-                        viewModel.markFirstLaunchAuthCompleted()
-                    },
-                    onAuthError = { msg ->
-                        isAuthBusy = false
-                        authErrorMessage = msg
-                    },
-                    onAuthCancelled = {
-                        isAuthBusy = false
-                    }
-                )
-            },
-            onSignOutClick = {
-                isAuthBusy = true
-                authErrorMessage = null
-                GoogleAuthHelper.signOut(
-                    credentialManager = credentialManager,
-                    scope = scope,
-                    onSignOutComplete = {
-                        isAuthBusy = false
-                        showSettings = false
-                        viewModel.onSignedOut()
-                    }
-                )
-            },
             onSelectThemeMode = viewModel::setThemeMode,
             onRequestLocationPermission = requestLocationPermission,
             onToggleAutoReadReplies = viewModel::setAutoReadReplies,
             onClearAllHistory = viewModel::clearAllHistory,
-            onDismiss = {
-                authErrorMessage = null
-                showSettings = false
-            }
+            onDismiss = { showSettings = false }
         )
     }
 

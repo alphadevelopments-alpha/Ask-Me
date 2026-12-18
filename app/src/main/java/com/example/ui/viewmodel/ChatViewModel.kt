@@ -21,18 +21,12 @@ import com.example.data.local.ChatSessionEntity
 import com.example.data.local.ChatSourceLink
 import com.example.voice.VoiceController
 import com.example.voice.VoiceUiState
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -41,7 +35,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -75,16 +68,9 @@ data class GroupedSessions(
     val sessions: List<ChatSessionEntity>
 )
 
-data class AuthAccountUi(
-    val uid: String,
-    val displayName: String?,
-    val email: String?,
-    val photoUrl: String?
-)
-
 sealed interface AppEntryState {
     data object Loading : AppEntryState
-    data object Login : AppEntryState
+    data object Welcome : AppEntryState
     data object Onboarding : AppEntryState
     data object MainChat : AppEntryState
 }
@@ -99,8 +85,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val geminiService = GeminiChatService()
 
     private val _startupResolved = MutableStateFlow(false)
-    private val _firebaseUser = MutableStateFlow<FirebaseUser?>(null)
-    private var authStateListener: FirebaseAuth.AuthStateListener? = null
 
     val themeMode: StateFlow<ThemeMode> = _startupResolved
         .filter { it }
@@ -120,31 +104,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             initialValue = false
         )
 
-    val currentAccount: StateFlow<AuthAccountUi?> = _firebaseUser
-        .map { user ->
-            user?.let {
-                AuthAccountUi(
-                    uid = it.uid,
-                    displayName = it.displayName,
-                    email = it.email,
-                    photoUrl = it.photoUrl?.toString()
-                )
-            }
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = null
-        )
-
     val appEntryState: StateFlow<AppEntryState> = combine(
         _startupResolved,
-        _startupResolved.filter { it }.flatMapLatest { preferencesRepository.onboardingCompleted },
-        _firebaseUser
-    ) { resolved, onboardingDone, user ->
+        _startupResolved.filter { it }.flatMapLatest { preferencesRepository.firstLaunchAuthCompleted },
+        _startupResolved.filter { it }.flatMapLatest { preferencesRepository.onboardingCompleted }
+    ) { resolved, welcomeStarted, onboardingDone ->
         when {
             !resolved -> AppEntryState.Loading
-            user == null -> AppEntryState.Login
+            !welcomeStarted -> AppEntryState.Welcome
             !onboardingDone -> AppEntryState.Onboarding
             else -> AppEntryState.MainChat
         }
@@ -254,19 +221,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
-            val auth = Firebase.auth
-            _firebaseUser.value = auth.currentUser
             preferencesRepository.getCachedThemeMode()
+            preferencesRepository.getCachedFirstLaunchAuthCompleted()
             preferencesRepository.getCachedOnboardingCompleted()
             AppDatabase.getInstance(getApplication())
 
             withContext(Dispatchers.Main.immediate) {
-                val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-                    _firebaseUser.value = firebaseAuth.currentUser
-                }
-                authStateListener = listener
-                auth.addAuthStateListener(listener)
-                _firebaseUser.value = auth.currentUser
                 _startupResolved.value = true
             }
             refreshLocationStatus()
@@ -282,20 +242,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun markOnboardingCompleted() {
         viewModelScope.launch {
             preferencesRepository.setOnboardingCompleted(true)
-        }
-    }
-
-    fun onSignedOut() {
-        stopGenerating()
-        voiceController.stopSpeaking()
-        _editingMessage.value = null
-        _currentSessionId.value = null
-        _activeProjectId.value = null
-        _inputText.value = ""
-        _pendingAttachments.value = emptyList()
-        _errorBanner.value = null
-        viewModelScope.launch {
-            preferencesRepository.setFirstLaunchAuthCompleted(false)
         }
     }
 
@@ -317,10 +263,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
-        authStateListener?.let { listener ->
-            runCatching { Firebase.auth.removeAuthStateListener(listener) }
-        }
-        authStateListener = null
         voiceController.release()
         super.onCleared()
     }

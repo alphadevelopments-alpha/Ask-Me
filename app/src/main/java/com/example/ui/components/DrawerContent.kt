@@ -63,7 +63,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -71,18 +70,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.ChatProjectEntity
 import com.example.data.local.ChatSessionEntity
 import com.example.ui.theme.LocalAskMeColors
-import com.example.ui.viewmodel.AuthAccountUi
 import com.example.ui.viewmodel.ChatViewModel
 import com.example.ui.viewmodel.HistoryGroup
 
 @Composable
 fun DrawerContent(
-    currentAccount: AuthAccountUi?,
     projects: List<ChatProjectEntity>,
     activeProjectId: String?,
     sessions: List<ChatSessionEntity>,
@@ -406,39 +402,28 @@ fun DrawerContent(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    if (!currentAccount?.photoUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = currentAccount?.photoUrl,
-                            contentDescription = "Google profile photo",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .background(askMeColors.accentContainer, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AskMeLogo(
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp)
                         )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .background(askMeColors.accentContainer, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            AskMeLogo(
-                                contentDescription = null,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = currentAccount?.displayName?.takeIf { it.isNotBlank() } ?: "Ask Me",
+                            text = "Ask Me",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = currentAccount?.email?.takeIf { it.isNotBlank() } ?: "anything",
+                            text = "anything",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

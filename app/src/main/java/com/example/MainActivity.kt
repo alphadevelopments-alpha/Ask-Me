@@ -14,8 +14,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.firebase.configureAppCheck
 import com.example.ui.ChatScreen
-import com.example.ui.components.GoogleAuthScreen
 import com.example.ui.components.OnboardingScreen
+import com.example.ui.components.WelcomeStartScreen
 import com.example.ui.theme.AskMeTheme
 import com.example.ui.viewmodel.AppEntryState
 import com.example.ui.viewmodel.ChatViewModel
@@ -42,9 +42,9 @@ class MainActivity : ComponentActivity() {
                                 .background(MaterialTheme.colorScheme.background)
                         )
                     }
-                    AppEntryState.Login -> {
-                        GoogleAuthScreen(
-                            onAuthSuccess = {
+                    AppEntryState.Welcome -> {
+                        WelcomeStartScreen(
+                            onStartClick = {
                                 chatViewModel.markFirstLaunchAuthCompleted()
                             }
                         )
