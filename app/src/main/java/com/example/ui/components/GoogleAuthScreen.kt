@@ -1,14 +1,10 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -40,7 +36,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,7 +45,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -76,15 +70,10 @@ fun GoogleAuthScreen(
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val askMeColors = LocalAskMeColors.current
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager by remember(context) { lazy { CredentialManager.create(context) } }
 
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var visible by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        visible = true
-    }
 
     Box(
         modifier = modifier
@@ -101,16 +90,6 @@ fun GoogleAuthScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 28.dp),
             contentAlignment = Alignment.BottomCenter
-        ) {
-        AnimatedVisibility(
-            visible = visible,
-            enter = fadeIn(tween(380)) + slideInVertically(
-                initialOffsetY = { it / 10 },
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioLowBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            )
         ) {
             Column(
                 modifier = Modifier
@@ -243,7 +222,6 @@ fun GoogleAuthScreen(
                     modifier = Modifier.testTag("auth_copyright_text")
                 )
             }
-        }
         }
     }
 }

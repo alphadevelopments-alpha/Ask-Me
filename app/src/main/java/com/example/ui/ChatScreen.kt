@@ -150,7 +150,7 @@ fun ChatScreen(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager by remember(context) { lazy { CredentialManager.create(context) } }
 
     var showSettings by remember { mutableStateOf(false) }
     var showNewProjectDialog by remember { mutableStateOf(false) }

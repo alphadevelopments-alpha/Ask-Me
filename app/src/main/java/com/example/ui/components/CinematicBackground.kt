@@ -5,8 +5,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -18,6 +21,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.LocalAskMeColors
@@ -63,9 +67,12 @@ fun CinematicAuthBackground(
     val density = LocalDensity.current
 
     val timeSecondsState = remember { mutableFloatStateOf(0f) }
+    var effectsReady by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        delay(180L)
+        withFrameNanos { }
+        delay(64L)
+        effectsReady = true
         val startNanos = withFrameNanos { it }
         while (true) {
             withFrameNanos { frameNanos ->
@@ -165,9 +172,9 @@ fun CinematicAuthBackground(
                 val heroCenter = Offset(w * 0.5f, h * 0.34f)
                 val baseCoronaRadius = minDim * 0.175f
 
-                val gyroGlowBrushes = gyroPlanes.mapIndexed { idx, _ ->
-                    val primaryColor = if (idx % 2 == 0) electricCyan else plasmaMagenta
-                    val secondaryColor = if (idx % 2 == 0) indigoPulse else electricCyan
+                val gyroGlowBrushes = List(2) { parity ->
+                    val primaryColor = if (parity == 0) electricCyan else plasmaMagenta
+                    val secondaryColor = if (parity == 0) indigoPulse else electricCyan
                     Brush.sweepGradient(
                         colors = listOf(
                             primaryColor.copy(alpha = 0.16f * alphaScale),
@@ -180,9 +187,9 @@ fun CinematicAuthBackground(
                     )
                 }
 
-                val gyroCoreBrushes = gyroPlanes.mapIndexed { idx, _ ->
-                    val primaryColor = if (idx % 2 == 0) electricCyan else plasmaMagenta
-                    val secondaryColor = if (idx % 2 == 0) indigoPulse else electricCyan
+                val gyroCoreBrushes = List(2) { parity ->
+                    val primaryColor = if (parity == 0) electricCyan else plasmaMagenta
+                    val secondaryColor = if (parity == 0) indigoPulse else electricCyan
                     Brush.sweepGradient(
                         colors = listOf(
                             iceWhite.copy(alpha = 0.68f * alphaScale),
@@ -194,6 +201,27 @@ fun CinematicAuthBackground(
                         center = heroCenter
                     )
                 }
+
+                val haloLeftRadius = minDim * 0.90f
+                val haloRightRadius = minDim * 0.84f
+                val haloLeftBrush = Brush.radialGradient(
+                    colors = listOf(
+                        indigoPulse.copy(alpha = 0.24f * alphaScale),
+                        electricCyan.copy(alpha = 0.09f * alphaScale),
+                        Color.Transparent
+                    ),
+                    center = Offset.Zero,
+                    radius = haloLeftRadius
+                )
+                val haloRightBrush = Brush.radialGradient(
+                    colors = listOf(
+                        plasmaMagenta.copy(alpha = 0.18f * alphaScale),
+                        indigoPulse.copy(alpha = 0.07f * alphaScale),
+                        Color.Transparent
+                    ),
+                    center = Offset.Zero,
+                    radius = haloRightRadius
+                )
 
                 val coronaOuterHaloBrush = Brush.radialGradient(
                     colors = listOf(
@@ -247,6 +275,21 @@ fun CinematicAuthBackground(
                     radius = baseCoronaRadius * 0.96f
                 )
 
+                val baseLogoSize = baseCoronaRadius * 1.15f
+                val logoInnerGlowBrush = Brush.radialGradient(
+                    colors = listOf(
+                        electricCyan.copy(alpha = 0.14f * alphaScale),
+                        Color.Transparent
+                    ),
+                    center = heroCenter,
+                    radius = baseLogoSize * 0.65f
+                )
+                val logoBrush = Brush.linearGradient(
+                    colors = listOf(logoSecondaryTint, logoPrimaryTint),
+                    start = Offset(heroCenter.x - baseLogoSize * 0.5f, heroCenter.y - baseLogoSize * 0.5f),
+                    end = Offset(heroCenter.x + baseLogoSize * 0.5f, heroCenter.y + baseLogoSize * 0.5f)
+                )
+
                 val bottomVignetteBrush = if (isDark) {
                     Brush.verticalGradient(
                         0.0f to Color.Transparent,
@@ -260,255 +303,250 @@ fun CinematicAuthBackground(
 
                 onDrawBehind {
                     val t = timeSecondsState.floatValue
+                    val effectsEnabled = effectsReady
+                    val effectFade = if (effectsEnabled) (t / 0.35f).coerceIn(0f, 1f) else 0f
 
                     // 1. High-Contrast Deep Atmospheric Backdrop
                     drawRect(brush = deepBackdropBrush)
 
-        // 2. Wide Chromatic Horizon Nebula Wash (Off-center high-dynamic-range lighting)
-        val haloLeft = Offset(w * (0.18f + 0.08f * cos(t * 0.25f)), h * (0.24f + 0.06f * sin(t * 0.20f)))
-        val haloRight = Offset(w * (0.84f + 0.07f * sin(t * 0.22f)), h * (0.42f + 0.07f * cos(t * 0.18f)))
+                    if (effectsEnabled && effectFade > 0.01f) {
+                        // 2. Wide Chromatic Horizon Nebula Wash (Off-center high-dynamic-range lighting)
+                        val haloLeft = Offset(
+                            w * (0.18f + 0.08f * cos(t * 0.25f)),
+                            h * (0.24f + 0.06f * sin(t * 0.20f))
+                        )
+                        val haloRight = Offset(
+                            w * (0.84f + 0.07f * sin(t * 0.22f)),
+                            h * (0.42f + 0.07f * cos(t * 0.18f))
+                        )
 
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    indigoPulse.copy(alpha = 0.24f * alphaScale),
-                    electricCyan.copy(alpha = 0.09f * alphaScale),
-                    Color.Transparent
-                ),
-                center = haloLeft,
-                radius = minDim * 0.90f
-            ),
-            radius = minDim * 0.90f,
-            center = haloLeft
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    plasmaMagenta.copy(alpha = 0.18f * alphaScale),
-                    indigoPulse.copy(alpha = 0.07f * alphaScale),
-                    Color.Transparent
-                ),
-                center = haloRight,
-                radius = minDim * 0.84f
-            ),
-            radius = minDim * 0.84f,
-            center = haloRight
-        )
+                        translate(left = haloLeft.x, top = haloLeft.y) {
+                            drawCircle(
+                                brush = haloLeftBrush,
+                                radius = haloLeftRadius,
+                                center = Offset.Zero,
+                                alpha = effectFade
+                            )
+                        }
+                        translate(left = haloRight.x, top = haloRight.y) {
+                            drawCircle(
+                                brush = haloRightBrush,
+                                radius = haloRightRadius,
+                                center = Offset.Zero,
+                                alpha = effectFade
+                            )
+                        }
 
-        // 3. 3D Perspective Warp-Streak Starfield radiating from the singularity
-        warpStars.forEach { star ->
-            val rawZ = (star.zSeed - t * star.zSpeed) % 1f
-            val z = if (rawZ <= 0.06f) rawZ + 0.94f else rawZ
-            val zPrev = (z + 0.055f).coerceAtMost(1.0f)
+                        // 3. 3D Perspective Warp-Streak Starfield radiating from the singularity
+                        warpStars.forEach { star ->
+                            val rawZ = (star.zSeed - t * star.zSpeed) % 1f
+                            val z = if (rawZ <= 0.06f) rawZ + 0.94f else rawZ
+                            val zPrev = (z + 0.055f).coerceAtMost(1.0f)
 
-            val scaleNow = 0.42f / z
-            val scalePrev = 0.42f / zPrev
+                            val scaleNow = 0.42f / z
+                            val scalePrev = 0.42f / zPrev
 
-            val sx = heroCenter.x + star.dirX * (w * 0.55f) * scaleNow
-            val sy = heroCenter.y + star.dirY * (h * 0.48f) * scaleNow
-            val tx = heroCenter.x + star.dirX * (w * 0.55f) * scalePrev
-            val ty = heroCenter.y + star.dirY * (h * 0.48f) * scalePrev
+                            val sx = heroCenter.x + star.dirX * (w * 0.55f) * scaleNow
+                            val sy = heroCenter.y + star.dirY * (h * 0.48f) * scaleNow
+                            val tx = heroCenter.x + star.dirX * (w * 0.55f) * scalePrev
+                            val ty = heroCenter.y + star.dirY * (h * 0.48f) * scalePrev
 
-            val fadeIn = ((1f - z) * 1.6f).coerceIn(0f, 1f)
-            val fadeNear = (z * 5.5f).coerceIn(0f, 1f)
-            val twinkle = 0.55f + 0.45f * sin(t * 2.2f + star.phase)
-            val alpha = fadeIn * fadeNear * twinkle * alphaScale
+                            val fadeIn = ((1f - z) * 1.6f).coerceIn(0f, 1f)
+                            val fadeNear = (z * 5.5f).coerceIn(0f, 1f)
+                            val twinkle = 0.55f + 0.45f * sin(t * 2.2f + star.phase)
+                            val alpha = fadeIn * fadeNear * twinkle * alphaScale * effectFade
 
-            if (sx in -60f..(w + 60f) && sy in -60f..(h + 60f)) {
-                val streakColor = when (star.colorGroup) {
-                    0 -> iceWhite
-                    1 -> electricCyan
-                    2 -> indigoPulse
-                    else -> plasmaMagenta
-                }
-                val strokeW = (star.sizeDp * (0.4f + scaleNow * 0.35f)).coerceAtMost(3.2f).dp.toPx()
+                            if (sx in -60f..(w + 60f) && sy in -60f..(h + 60f)) {
+                                val streakColor = when (star.colorGroup) {
+                                    0 -> iceWhite
+                                    1 -> electricCyan
+                                    2 -> indigoPulse
+                                    else -> plasmaMagenta
+                                }
+                                val strokeW = (star.sizeDp * (0.4f + scaleNow * 0.35f)).coerceAtMost(3.2f).dp.toPx()
 
-                drawLine(
-                    color = streakColor.copy(alpha = alpha * 0.52f),
-                    start = Offset(tx, ty),
-                    end = Offset(sx, sy),
-                    strokeWidth = strokeW,
-                    cap = StrokeCap.Round
-                )
+                                drawLine(
+                                    color = streakColor.copy(alpha = alpha * 0.52f),
+                                    start = Offset(tx, ty),
+                                    end = Offset(sx, sy),
+                                    strokeWidth = strokeW,
+                                    cap = StrokeCap.Round
+                                )
 
-                drawCircle(
-                    color = iceWhite.copy(alpha = alpha * 0.90f),
-                    radius = strokeW * 0.65f,
-                    center = Offset(sx, sy)
-                )
-            }
-        }
+                                drawCircle(
+                                    color = iceWhite.copy(alpha = alpha * 0.90f),
+                                    radius = strokeW * 0.65f,
+                                    center = Offset(sx, sy)
+                                )
+                            }
+                        }
 
-        // 4. 3D Tilted Gyroscopic Orbital Planes + Riding Energy Satellites
-        gyroPlanes.forEachIndexed { idx, plane ->
-            val rx = minDim * plane.radiusFraction
-            val flatness = plane.flatnessBase + plane.flatnessAmp * sin(t * 0.35f + plane.phase)
-            val ry = rx * flatness
-            val rotDeg = (plane.baseAngleDeg + t * plane.precessionSpeed) % 360f
-            val topLeft = Offset(heroCenter.x - rx, heroCenter.y - ry)
-            val ovalSize = Size(rx * 2f, ry * 2f)
+                        // 4. 3D Tilted Gyroscopic Orbital Planes + Riding Energy Satellites
+                        gyroPlanes.forEachIndexed { idx, plane ->
+                            val rx = minDim * plane.radiusFraction
+                            val flatness = plane.flatnessBase + plane.flatnessAmp * sin(t * 0.35f + plane.phase)
+                            val ry = rx * flatness
+                            val rotDeg = (plane.baseAngleDeg + t * plane.precessionSpeed) % 360f
+                            val topLeft = Offset(heroCenter.x - rx, heroCenter.y - ry)
+                            val ovalSize = Size(rx * 2f, ry * 2f)
 
-            val primaryColor = if (idx % 2 == 0) electricCyan else plasmaMagenta
+                            val parity = idx % 2
+                            val primaryColor = if (parity == 0) electricCyan else plasmaMagenta
 
-            rotate(degrees = rotDeg, pivot = heroCenter) {
-                drawOval(
-                    brush = gyroGlowBrushes[idx],
-                    topLeft = topLeft,
-                    size = ovalSize,
-                    style = gyroGlowStroke
-                )
+                            rotate(degrees = rotDeg, pivot = heroCenter) {
+                                drawOval(
+                                    brush = gyroGlowBrushes[parity],
+                                    topLeft = topLeft,
+                                    size = ovalSize,
+                                    alpha = effectFade,
+                                    style = gyroGlowStroke
+                                )
 
-                drawOval(
-                    brush = gyroCoreBrushes[idx],
-                    topLeft = topLeft,
-                    size = ovalSize,
-                    style = gyroCoreStroke
-                )
+                                drawOval(
+                                    brush = gyroCoreBrushes[parity],
+                                    topLeft = topLeft,
+                                    size = ovalSize,
+                                    alpha = effectFade,
+                                    style = gyroCoreStroke
+                                )
 
-                // Luminous satellite riding the 3D orbital ellipse
-                val theta = t * plane.nodeSpeed + plane.phase
-                val nodeCenter = Offset(
-                    x = heroCenter.x + cos(theta) * rx,
-                    y = heroCenter.y + sin(theta) * ry
-                )
-                val nodeR = 3.2.dp.toPx()
-                drawCircle(
-                    color = primaryColor.copy(alpha = 0.24f * alphaScale),
-                    radius = nodeR * 3.4f,
-                    center = nodeCenter
-                )
-                drawCircle(
-                    color = iceWhite.copy(alpha = 0.95f),
-                    radius = nodeR * 0.85f,
-                    center = nodeCenter
-                )
-            }
-        }
+                                val theta = t * plane.nodeSpeed + plane.phase
+                                val nodeCenter = Offset(
+                                    x = heroCenter.x + cos(theta) * rx,
+                                    y = heroCenter.y + sin(theta) * ry
+                                )
+                                val nodeR = 3.2.dp.toPx()
+                                drawCircle(
+                                    color = primaryColor.copy(alpha = 0.24f * alphaScale * effectFade),
+                                    radius = nodeR * 3.4f,
+                                    center = nodeCenter
+                                )
+                                drawCircle(
+                                    color = iceWhite.copy(alpha = 0.95f * effectFade),
+                                    radius = nodeR * 0.85f,
+                                    center = nodeCenter
+                                )
+                            }
+                        }
+                    }
 
-        // 5. High-Range Solar / Neural Eclipse Corona at Singularity Center
-        val coronaRadius = minDim * (0.175f + 0.012f * sin(t * 1.4f))
+                    // 5. High-Range Solar / Neural Eclipse Corona at Singularity Center
+                    val coronaRadius = minDim * (0.175f + 0.012f * sin(t * 1.4f))
 
-        // Deep HDR outer flare halo
-        drawCircle(
-            brush = coronaOuterHaloBrush,
-            radius = coronaRadius * 2.5f,
-            center = heroCenter
-        )
+                    // Deep HDR outer flare halo
+                    drawCircle(
+                        brush = coronaOuterHaloBrush,
+                        radius = coronaRadius * 2.5f,
+                        center = heroCenter
+                    )
 
-        // Rotating chromatic plasma rim
-        rotate(degrees = (t * 14f) % 360f, pivot = heroCenter) {
-            drawCircle(
-                brush = coronaGlowBrush,
-                radius = coronaRadius,
-                center = heroCenter,
-                style = coronaGlowStroke
-            )
+                    if (effectsEnabled && effectFade > 0.01f) {
+                        // Rotating chromatic plasma rim
+                        rotate(degrees = (t * 14f) % 360f, pivot = heroCenter) {
+                            drawCircle(
+                                brush = coronaGlowBrush,
+                                radius = coronaRadius,
+                                center = heroCenter,
+                                alpha = effectFade,
+                                style = coronaGlowStroke
+                            )
 
-            drawCircle(
-                brush = coronaCoreBrush,
-                radius = coronaRadius,
-                center = heroCenter,
-                style = coronaCoreStroke
-            )
-        }
+                            drawCircle(
+                                brush = coronaCoreBrush,
+                                radius = coronaRadius,
+                                center = heroCenter,
+                                alpha = effectFade,
+                                style = coronaCoreStroke
+                            )
+                        }
+                    }
 
-        // High-contrast dark eclipse core (or soft pearl core in light mode) for dramatic HDR depth
-        drawCircle(
-            brush = eclipseCoreBrush,
-            radius = coronaRadius * 0.94f,
-            center = heroCenter
-        )
-        drawCircle(
-            color = electricCyan.copy(alpha = 0.30f * alphaScale),
-            radius = coronaRadius * 0.92f,
-            center = heroCenter,
-            style = innerRimStroke
-        )
+                    // High-contrast dark eclipse core (or soft pearl core in light mode) for dramatic HDR depth
+                    drawCircle(
+                        brush = eclipseCoreBrush,
+                        radius = coronaRadius * 0.94f,
+                        center = heroCenter
+                    )
+                    drawCircle(
+                        color = electricCyan.copy(alpha = 0.30f * alphaScale),
+                        radius = coronaRadius * 0.92f,
+                        center = heroCenter,
+                        style = innerRimStroke
+                    )
 
-        // Ask Me emblem centered inside the eclipse black circle
-        val logoSize = coronaRadius * 1.15f
-        val logoLeft = heroCenter.x - logoSize * 0.5f
-        val logoTop = heroCenter.y - logoSize * 0.5f
-        fun lx(v: Float) = logoLeft + (v / 24f) * logoSize
-        fun ly(v: Float) = logoTop + (v / 24f) * logoSize
+                    // Ask Me emblem centered inside the eclipse black circle
+                    val logoSize = coronaRadius * 1.15f
+                    val logoLeft = heroCenter.x - logoSize * 0.5f
+                    val logoTop = heroCenter.y - logoSize * 0.5f
+                    fun lx(v: Float) = logoLeft + (v / 24f) * logoSize
+                    fun ly(v: Float) = logoTop + (v / 24f) * logoSize
 
-        logoLeftPath.reset()
-        logoLeftPath.moveTo(lx(8.88f), ly(5.77f))
-        logoLeftPath.lineTo(lx(16.18f), ly(18.23f))
-        logoLeftPath.lineTo(lx(14.38f), ly(18.23f))
-        logoLeftPath.lineTo(lx(8.88f), ly(8.64f))
-        logoLeftPath.lineTo(lx(3.39f), ly(18.23f))
-        logoLeftPath.lineTo(lx(1.5f), ly(18.23f))
-        logoLeftPath.close()
+                    logoLeftPath.reset()
+                    logoLeftPath.moveTo(lx(8.88f), ly(5.77f))
+                    logoLeftPath.lineTo(lx(16.18f), ly(18.23f))
+                    logoLeftPath.lineTo(lx(14.38f), ly(18.23f))
+                    logoLeftPath.lineTo(lx(8.88f), ly(8.64f))
+                    logoLeftPath.lineTo(lx(3.39f), ly(18.23f))
+                    logoLeftPath.lineTo(lx(1.5f), ly(18.23f))
+                    logoLeftPath.close()
 
-        logoRightPath.reset()
-        logoRightPath.moveTo(lx(15.16f), ly(5.77f))
-        logoRightPath.lineTo(lx(22.5f), ly(18.23f))
-        logoRightPath.lineTo(lx(20.65f), ly(18.23f))
-        logoRightPath.lineTo(lx(15.16f), ly(8.64f))
-        logoRightPath.lineTo(lx(9.66f), ly(18.23f))
-        logoRightPath.lineTo(lx(7.82f), ly(18.23f))
-        logoRightPath.close()
+                    logoRightPath.reset()
+                    logoRightPath.moveTo(lx(15.16f), ly(5.77f))
+                    logoRightPath.lineTo(lx(22.5f), ly(18.23f))
+                    logoRightPath.lineTo(lx(20.65f), ly(18.23f))
+                    logoRightPath.lineTo(lx(15.16f), ly(8.64f))
+                    logoRightPath.lineTo(lx(9.66f), ly(18.23f))
+                    logoRightPath.lineTo(lx(7.82f), ly(18.23f))
+                    logoRightPath.close()
 
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    electricCyan.copy(alpha = 0.14f * alphaScale),
-                    Color.Transparent
-                ),
-                center = heroCenter,
-                radius = logoSize * 0.65f
-            ),
-            radius = logoSize * 0.65f,
-            center = heroCenter
-        )
+                    drawCircle(
+                        brush = logoInnerGlowBrush,
+                        radius = logoSize * 0.65f,
+                        center = heroCenter
+                    )
+                    drawPath(path = logoLeftPath, brush = logoBrush)
+                    drawPath(path = logoRightPath, brush = logoBrush)
 
-        val logoBrush = Brush.linearGradient(
-            colors = listOf(logoSecondaryTint, logoPrimaryTint),
-            start = Offset(logoLeft, logoTop),
-            end = Offset(logoLeft + logoSize, logoTop + logoSize)
-        )
-        drawPath(path = logoLeftPath, brush = logoBrush)
-        drawPath(path = logoRightPath, brush = logoBrush)
+                    if (effectsEnabled && effectFade > 0.01f) {
+                        // 6. Floating Translucent Geometric Prism Shards
+                        prismFacets.forEachIndexed { idx, facet ->
+                            val orbitA = facet.angleOffset + t * facet.orbitSpeed
+                            val fx = heroCenter.x + cos(orbitA) * (minDim * facet.orbitRadiusFrac)
+                            val fy = heroCenter.y + sin(orbitA) * (minDim * facet.orbitRadiusFrac * 0.78f)
+                            val s = facet.sizeDp.dp.toPx()
+                            val shardCenter = Offset(fx, fy)
+                            val shardColor = when (facet.colorIdx) {
+                                0 -> electricCyan
+                                1 -> plasmaMagenta
+                                else -> indigoPulse
+                            }
+                            val shimmer = (0.45f + 0.55f * sin(t * 1.4f + idx)).coerceIn(0f, 1f) * alphaScale * effectFade
 
-        // 6. Floating Translucent Geometric Prism Shards
-        prismFacets.forEachIndexed { idx, facet ->
-            val orbitA = facet.angleOffset + t * facet.orbitSpeed
-            val fx = heroCenter.x + cos(orbitA) * (minDim * facet.orbitRadiusFrac)
-            val fy = heroCenter.y + sin(orbitA) * (minDim * facet.orbitRadiusFrac * 0.78f)
-            val s = facet.sizeDp.dp.toPx()
-            val shardCenter = Offset(fx, fy)
-            val shardColor = when (facet.colorIdx) {
-                0 -> electricCyan
-                1 -> plasmaMagenta
-                else -> indigoPulse
-            }
-            val shimmer = (0.45f + 0.55f * sin(t * 1.4f + idx)).coerceIn(0f, 1f) * alphaScale
+                            prismPath.reset()
+                            prismPath.moveTo(fx, fy - s)
+                            prismPath.lineTo(fx + s * 0.72f, fy)
+                            prismPath.lineTo(fx, fy + s)
+                            prismPath.lineTo(fx - s * 0.72f, fy)
+                            prismPath.close()
 
-            prismPath.reset()
-            prismPath.moveTo(fx, fy - s)
-            prismPath.lineTo(fx + s * 0.72f, fy)
-            prismPath.lineTo(fx, fy + s)
-            prismPath.lineTo(fx - s * 0.72f, fy)
-            prismPath.close()
+                            rotate(degrees = (t * facet.spinSpeed + idx * 35f) % 360f, pivot = shardCenter) {
+                                drawPath(
+                                    path = prismPath,
+                                    color = shardColor.copy(alpha = 0.08f * shimmer)
+                                )
+                                drawPath(
+                                    path = prismPath,
+                                    color = shardColor.copy(alpha = 0.48f * shimmer),
+                                    style = prismEdgeStroke
+                                )
+                            }
+                        }
+                    }
 
-            rotate(degrees = (t * facet.spinSpeed + idx * 35f) % 360f, pivot = shardCenter) {
-                drawPath(
-                    path = prismPath,
-                    color = shardColor.copy(alpha = 0.08f * shimmer)
-                )
-                drawPath(
-                    path = prismPath,
-                    color = shardColor.copy(alpha = 0.48f * shimmer),
-                    style = prismEdgeStroke
-                )
-            }
-        }
-
-        // 7. Bottom & Outer Cinematic Vignette so bottom branding stays razor-legible
-        if (bottomVignetteBrush != null) {
-            drawRect(brush = bottomVignetteBrush)
-        }
+                    // 7. Bottom & Outer Cinematic Vignette so bottom branding stays razor-legible
+                    if (bottomVignetteBrush != null) {
+                        drawRect(brush = bottomVignetteBrush)
+                    }
                 }
             }
     )

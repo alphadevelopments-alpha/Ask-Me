@@ -37,13 +37,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Calendar
 import java.util.Locale
@@ -82,6 +83,7 @@ data class AuthAccountUi(
 )
 
 sealed interface AppEntryState {
+    data object Loading : AppEntryState
     data object Login : AppEntryState
     data object Onboarding : AppEntryState
     data object MainChat : AppEntryState
@@ -90,35 +92,35 @@ sealed interface AppEntryState {
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val database = AppDatabase.getInstance(application)
-    private val attachmentsDir = File(application.filesDir, "attachments")
-    private val repository = ChatRepository(database.chatDao(), attachmentsDir)
-    private val preferencesRepository = UserPreferencesRepository(application)
+    private val database by lazy { AppDatabase.getInstance(application) }
+    private val attachmentsDir by lazy { File(application.filesDir, "attachments") }
+    private val repository by lazy { ChatRepository(database.chatDao(), attachmentsDir) }
+    private val preferencesRepository by lazy { UserPreferencesRepository(application) }
     private val geminiService = GeminiChatService()
 
-    val themeMode: StateFlow<ThemeMode> = preferencesRepository.themeMode.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = preferencesRepository.getCachedThemeMode()
-    )
+    private val _startupResolved = MutableStateFlow(false)
+    private val _firebaseUser = MutableStateFlow<FirebaseUser?>(null)
+    private var authStateListener: FirebaseAuth.AuthStateListener? = null
 
-    val autoReadReplies: StateFlow<Boolean> = preferencesRepository.autoReadReplies.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = false
-    )
+    val themeMode: StateFlow<ThemeMode> = _startupResolved
+        .filter { it }
+        .flatMapLatest { preferencesRepository.themeMode }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = ThemeMode.SYSTEM
+        )
 
-    private val authUserFlow: Flow<FirebaseUser?> = callbackFlow {
-        val auth = Firebase.auth
-        trySend(auth.currentUser)
-        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-            trySend(firebaseAuth.currentUser)
-        }
-        auth.addAuthStateListener(listener)
-        awaitClose { auth.removeAuthStateListener(listener) }
-    }
+    val autoReadReplies: StateFlow<Boolean> = _startupResolved
+        .filter { it }
+        .flatMapLatest { preferencesRepository.autoReadReplies }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = false
+        )
 
-    val currentAccount: StateFlow<AuthAccountUi?> = authUserFlow
+    val currentAccount: StateFlow<AuthAccountUi?> = _firebaseUser
         .map { user ->
             user?.let {
                 AuthAccountUi(
@@ -132,21 +134,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
-            initialValue = Firebase.auth.currentUser?.let {
-                AuthAccountUi(
-                    uid = it.uid,
-                    displayName = it.displayName,
-                    email = it.email,
-                    photoUrl = it.photoUrl?.toString()
-                )
-            }
+            initialValue = null
         )
 
     val appEntryState: StateFlow<AppEntryState> = combine(
-        preferencesRepository.onboardingCompleted,
-        authUserFlow
-    ) { onboardingDone, user ->
+        _startupResolved,
+        _startupResolved.filter { it }.flatMapLatest { preferencesRepository.onboardingCompleted },
+        _firebaseUser
+    ) { resolved, onboardingDone, user ->
         when {
+            !resolved -> AppEntryState.Loading
             user == null -> AppEntryState.Login
             !onboardingDone -> AppEntryState.Onboarding
             else -> AppEntryState.MainChat
@@ -154,21 +151,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = run {
-            val isLoggedIn = Firebase.auth.currentUser != null
-            val onboardingDone = preferencesRepository.getCachedOnboardingCompleted()
-            when {
-                !isLoggedIn -> AppEntryState.Login
-                !onboardingDone -> AppEntryState.Onboarding
-                else -> AppEntryState.MainChat
-            }
-        }
+        initialValue = AppEntryState.Loading
     )
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
-    val projects: StateFlow<List<ChatProjectEntity>> = repository.observeAllProjects()
+    val projects: StateFlow<List<ChatProjectEntity>> = _startupResolved
+        .filter { it }
+        .flatMapLatest { repository.observeAllProjects() }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -186,7 +177,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         initialValue = null
     )
 
-    val sessions: StateFlow<List<ChatSessionEntity>> = _searchQuery
+    val sessions: StateFlow<List<ChatSessionEntity>> = combine(
+        _startupResolved.filter { it },
+        _searchQuery
+    ) { _, query -> query }
         .flatMapLatest { query -> repository.observeSessions(query) }
         .stateIn(
             scope = viewModelScope,
@@ -208,7 +202,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val _currentSessionId = MutableStateFlow<String?>(null)
     val currentSessionId: StateFlow<String?> = _currentSessionId.asStateFlow()
 
-    val currentMessages: StateFlow<List<ChatMessageEntity>> = _currentSessionId
+    val currentMessages: StateFlow<List<ChatMessageEntity>> = combine(
+        _startupResolved.filter { it },
+        _currentSessionId
+    ) { _, id -> id }
         .flatMapLatest { id ->
             if (id == null) flowOf(emptyList()) else repository.observeMessages(id)
         }
@@ -236,27 +233,44 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val _errorBanner = MutableStateFlow<String?>(null)
     val errorBanner: StateFlow<String?> = _errorBanner.asStateFlow()
 
-    private val _hasLocationPermission = MutableStateFlow(
-        LiveContextProvider.hasLocationPermission(application)
-    )
+    private val _hasLocationPermission = MutableStateFlow(false)
     val hasLocationPermission: StateFlow<Boolean> = _hasLocationPermission.asStateFlow()
 
     private val _liveLocationLabel = MutableStateFlow<String?>(null)
     val liveLocationLabel: StateFlow<String?> = _liveLocationLabel.asStateFlow()
 
-    private val voiceController = VoiceController(
-        context = application,
-        onSpeechError = { message ->
-            _errorBanner.value = message
-        }
-    )
+    private val voiceController by lazy {
+        VoiceController(
+            context = application,
+            onSpeechError = { message ->
+                _errorBanner.value = message
+            }
+        )
+    }
 
-    val voiceState: StateFlow<VoiceUiState> = voiceController.state
+    val voiceState: StateFlow<VoiceUiState> by lazy { voiceController.state }
 
     private var activeStreamJob: Job? = null
 
     init {
-        refreshLocationStatus()
+        viewModelScope.launch(Dispatchers.IO) {
+            val auth = Firebase.auth
+            _firebaseUser.value = auth.currentUser
+            preferencesRepository.getCachedThemeMode()
+            preferencesRepository.getCachedOnboardingCompleted()
+            AppDatabase.getInstance(getApplication())
+
+            withContext(Dispatchers.Main.immediate) {
+                val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+                    _firebaseUser.value = firebaseAuth.currentUser
+                }
+                authStateListener = listener
+                auth.addAuthStateListener(listener)
+                _firebaseUser.value = auth.currentUser
+                _startupResolved.value = true
+            }
+            refreshLocationStatus()
+        }
     }
 
     fun markFirstLaunchAuthCompleted() {
@@ -303,6 +317,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        authStateListener?.let { listener ->
+            runCatching { Firebase.auth.removeAuthStateListener(listener) }
+        }
+        authStateListener = null
         voiceController.release()
         super.onCleared()
     }
