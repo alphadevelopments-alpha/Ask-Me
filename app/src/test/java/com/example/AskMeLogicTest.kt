@@ -2,6 +2,8 @@ package com.example
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.LinkAnnotation
+import com.example.data.ai.GeminiChatService
+import com.example.data.local.ChatAttachment
 import com.example.data.local.ChatSessionEntity
 import com.example.ui.markdown.MarkdownBlock
 import com.example.ui.markdown.MarkdownParser
@@ -10,6 +12,7 @@ import com.example.ui.viewmodel.ChatViewModel
 import com.example.ui.viewmodel.HistoryGroup
 import com.example.voice.VoiceController
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
@@ -161,5 +164,22 @@ class AskMeLogicTest {
         assertEquals(2, links.size)
         assertEquals("https://www.instagram.com/explore/tags/tech/", (links[0].item as LinkAnnotation.Url).url)
         assertEquals("https://www.flipkart.com/search?q=earbuds", (links[1].item as LinkAnnotation.Url).url)
+    }
+
+    @Test
+    fun shouldEnableGoogleSearch_triggersOnlyOnWebShoppingAndSocialQueries() {
+        assertFalse(GeminiChatService.shouldEnableGoogleSearch("Hello", emptyList()))
+        assertFalse(GeminiChatService.shouldEnableGoogleSearch("Solve 2x + 5 = 15", emptyList()))
+        assertFalse(GeminiChatService.shouldEnableGoogleSearch("Write Kotlin quicksort", emptyList()))
+        assertFalse(
+            GeminiChatService.shouldEnableGoogleSearch(
+                "Where to buy this?",
+                listOf(ChatAttachment(id = "1", localPath = "/tmp/a.jpg", mimeType = "image/jpeg", isVideo = false))
+            )
+        )
+
+        assertTrue(GeminiChatService.shouldEnableGoogleSearch("Best wireless earbuds on Amazon under 2000", emptyList()))
+        assertTrue(GeminiChatService.shouldEnableGoogleSearch("Give me YouTube tutorial links for Jetpack Compose", emptyList()))
+        assertTrue(GeminiChatService.shouldEnableGoogleSearch("Find Instagram reels about UI design", emptyList()))
     }
 }
