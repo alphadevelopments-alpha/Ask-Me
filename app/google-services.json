@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "298233705775",
+    "project_id": "ask-me-38452",
+    "storage_bucket": "ask-me-38452.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:298233705775:android:edb24c25d7426c654d9dda",
+        "android_client_info": {
+          "package_name": "com.aistudio.askme.kpxmzw"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "298233705775-ndbpkh35re5fmam9leil8eik3b0dru5n.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.askme.kpxmzw",
+            "certificate_hash": "dad19a956bff842ab13bec6cc918451b97adbc76"
+          }
+        },
+        {
+          "client_id": "298233705775-5figfcnjulu9amvst1q8ilb8b21osk12.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDAN9kwwJ30d4_x8dCBBKecwbalfGK4Jw4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "298233705775-5figfcnjulu9amvst1q8ilb8b21osk12.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
