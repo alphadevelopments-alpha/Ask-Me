@@ -38,6 +38,11 @@ jobs:
           fi
           printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d ' \r\n' | base64 -d > my-upload-key.jks
 
+      - name: Print Release Keystore Fingerprints
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+        run: keytool -list -v -keystore my-upload-key.jks -alias upload -storepass "$STORE_PASSWORD" | grep -E "SHA1:|SHA256:" || true
+
       - name: Make gradlew executable
         run: chmod +x gradlew
 
